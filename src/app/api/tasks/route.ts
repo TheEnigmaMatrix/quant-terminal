@@ -29,17 +29,19 @@ function applyExamQuotaScaling(tasks: TaskItem[], examMode: boolean): TaskItem[]
   });
 }
 
-export async function GET() {
+export async function GET(request: Request) {
   await connection();
   const db = getDb();
-  const todayIso = new Date().toISOString().slice(0, 10);
+  const { searchParams } = new URL(request.url);
+  const fromDate =
+    searchParams.get("date") ?? new Date().toISOString().slice(0, 10);
   const examMode = getExamMode(db);
 
   const tasks = db
     .prepare(
       "SELECT * FROM tasks WHERE scheduled_date >= ? ORDER BY scheduled_date ASC, id ASC LIMIT 60"
     )
-    .all(todayIso) as TaskItem[];
+    .all(fromDate) as TaskItem[];
 
   return NextResponse.json({
     exam_week_mode: examMode,
