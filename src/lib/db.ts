@@ -49,6 +49,7 @@ export function getDb(): Database.Database {
   migrateSchema(db);
   seedIfEmpty(db);
   seedCpDrillsIfEmpty(db);
+  seedExtensionsIfEmpty(db);
 
   globalThis.__quantDb = db;
   return db;
@@ -231,6 +232,110 @@ function seedCpDrillsIfEmpty(db: Database.Database) {
   tx();
 }
 
+function seedExtensionsIfEmpty(db: Database.Database) {
+  // 1. Seed settings
+  const settingsCnt = db
+    .prepare("SELECT COUNT(*) as cnt FROM settings")
+    .get() as { cnt: number };
+  if (settingsCnt.cnt === 0) {
+    const insertSetting = db.prepare(
+      "INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)"
+    );
+    insertSetting.run("cf_handle", "enigmadreamer");
+    insertSetting.run("exam_week_mode", "0");
+    insertSetting.run("buffer_interval_days", "8");
+  }
+
+  // Load roadmap_seed.json if present
+  let seedData: {
+    cses_sections?: Array<{ section: string; problems: string[] }>;
+    buffer_days_cadence?: { upcoming_buffer_dates?: string[] };
+  } = {};
+  const seedPath = path.join(process.cwd(), "data", "roadmap_seed.json");
+  if (fs.existsSync(seedPath)) {
+    try {
+      seedData = JSON.parse(fs.readFileSync(seedPath, "utf-8"));
+    } catch {
+      seedData = {};
+    }
+  }
+
+  // 2. Seed cses_problems
+  const csesCnt = db
+    .prepare("SELECT COUNT(*) as cnt FROM cses_problems")
+    .get() as { cnt: number };
+  if (csesCnt.cnt === 0) {
+    const sections = seedData.cses_sections ?? [
+      {
+        section: "Introductory Problems",
+        problems: ["Weird Algorithm", "Missing Number", "Repetitions", "Increasing Array"],
+      },
+      {
+        section: "Sorting and Searching",
+        problems: ["Distinct Numbers", "Apartments", "Ferris Wheel", "Concert Tickets"],
+      },
+      {
+        section: "Dynamic Programming",
+        problems: ["Dice Combinations", "Minimizing Coins", "Grid Paths"],
+      },
+    ];
+    const insertCses = db.prepare(
+      "INSERT INTO cses_problems (section, title, completed, completed_at) VALUES (?, ?, ?, ?)"
+    );
+    const nowIso = new Date().toISOString();
+    const tx = db.transaction(() => {
+      for (const sec of sections) {
+        sec.problems.forEach((title, idx) => {
+          const preDone =
+            sec.section === "Introductory Problems" ||
+            (sec.section === "Sorting and Searching" && idx < 4);
+          insertCses.run(
+            sec.section,
+            title,
+            preDone ? 1 : 0,
+            preDone ? nowIso : null
+          );
+        });
+      }
+    });
+    tx();
+  }
+
+  // 3. Seed today + upcoming 7 days of tasks (including Buffer Day)
+  const taskCnt = db
+    .prepare("SELECT COUNT(*) as cnt FROM tasks")
+    .get() as { cnt: number };
+  if (taskCnt.cnt === 0) {
+    const today = getLocalTodayIso();
+    const insertTask = db.prepare(`
+      INSERT INTO tasks (scheduled_date, title, pillar, quota_label, is_buffer_day, completed, completed_at)
+      VALUES (?, ?, ?, ?, ?, 0, NULL)
+    `);
+    const tx = db.transaction(() => {
+      for (let offset = 0; offset <= 7; offset++) {
+        const d = shiftDateIso(today, offset);
+        const isBuffer = offset === 6; // Day +6 serves as next scheduled Buffer Day
+        if (isBuffer) {
+          insertTask.run(
+            d,
+            "Buffer Day: 24h Mistake Log Audit, 2-Week Redos & Carryover Catch-Up",
+            "buffer",
+            "Buffer Reserve",
+            1
+          );
+        } else {
+          insertTask.run(d, "3x Zetamac 120s + 5m Fraction Drills", "zetamac", "3 rounds", 0);
+          insertTask.run(d, "Green Book: 2x Ch 1/2/4 + 2x Ch 5/6/7", "prob", "4 problems", 0);
+          insertTask.run(d, "CP-31 (1100-1300) + CPH Chapter Drill", "cp", "3 problems", 0);
+          insertTask.run(d, "MIT 18.642 / CS229 Proof Derivation", "theory", "30 mins", 0);
+          insertTask.run(d, "Backtester / Quant-ML Anti-Leakage Build", "project", "45 mins", 0);
+        }
+      }
+    });
+    tx();
+  }
+}
+
 function initSchema(db: Database.Database) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS daily_logs (
@@ -348,6 +453,42 @@ function initSchema(db: Database.Database) {
       accuracy REAL NOT NULL,
       duration_sec INTEGER NOT NULL DEFAULT 120,
       mode TEXT NOT NULL DEFAULT 'default_120s'
+    );
+
+    CREATE TABLE IF NOT EXISTS tasks (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      scheduled_date TEXT NOT NULL,
+      title TEXT NOT NULL,
+      pillar TEXT NOT NULL,
+      quota_label TEXT NOT NULL DEFAULT '',
+      is_buffer_day INTEGER NOT NULL DEFAULT 0,
+      completed INTEGER NOT NULL DEFAULT 0,
+      completed_at TEXT
+    );
+
+    CREATE TABLE IF NOT EXISTS cses_problems (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      section TEXT NOT NULL,
+      title TEXT NOT NULL,
+      completed INTEGER NOT NULL DEFAULT 0,
+      completed_at TEXT
+    );
+
+    CREATE TABLE IF NOT EXISTS settings (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS cf_cache (
+      handle TEXT PRIMARY KEY,
+      rating INTEGER NOT NULL DEFAULT 0,
+      max_rating INTEGER NOT NULL DEFAULT 0,
+      rank_name TEXT NOT NULL DEFAULT 'unrated',
+      rating_delta INTEGER NOT NULL DEFAULT 0,
+      daily_solved_count INTEGER NOT NULL DEFAULT 0,
+      tag_breakdown_json TEXT NOT NULL DEFAULT '[]',
+      recent_submissions_json TEXT NOT NULL DEFAULT '[]',
+      fetched_at TEXT NOT NULL
     );
   `);
 }

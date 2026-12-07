@@ -21,8 +21,25 @@ describe("SQLite Local-First Persistence", () => {
     process.chdir(tempDir);
     globalThis.__quantDb = undefined;
 
-    const { getDashboardSnapshot } = await import("../db");
+    const { getDashboardSnapshot, getDb } = await import("../db");
     const snap = getDashboardSnapshot();
+    const db = getDb();
+
+    const cfHandleRow = db
+      .prepare("SELECT value FROM settings WHERE key = 'cf_handle'")
+      .get() as { value: string } | undefined;
+    const tasksCount = (
+      db.prepare("SELECT COUNT(*) as cnt FROM tasks").get() as { cnt: number }
+    ).cnt;
+    const csesCount = (
+      db.prepare("SELECT COUNT(*) as cnt FROM cses_problems").get() as {
+        cnt: number;
+      }
+    ).cnt;
+
+    assert.equal(cfHandleRow?.value, "enigmadreamer");
+    assert.ok(tasksCount >= 30, "Expected seeded daily + buffer tasks");
+    assert.ok(csesCount >= 10, "Expected seeded CSES problems");
 
     assert.ok(
       fs.existsSync(path.join(tempDir, "data", "quant-terminal.db")),

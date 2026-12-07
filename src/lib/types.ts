@@ -150,6 +150,52 @@ export interface CpDrillItem {
   notes: string;
 }
 
+export interface TaskItem {
+  id: number;
+  scheduled_date: string;
+  title: string;
+  pillar: "zetamac" | "prob" | "cp" | "theory" | "project" | "buffer";
+  quota_label: string;
+  is_buffer_day: number;
+  completed: number;
+  completed_at: string | null;
+}
+
+export interface CsesProblemItem {
+  id: number;
+  section: string;
+  title: string;
+  completed: number;
+  completed_at: string | null;
+}
+
+export interface CodeforcesCache {
+  handle: string;
+  rating: number;
+  max_rating: number;
+  rank_name: string;
+  rating_delta: number;
+  daily_solved_count: number;
+  tag_breakdown: Array<{ tag: string; count: number }>;
+  recent_submissions: Array<{
+    id: number;
+    name: string;
+    rating?: number;
+    verdict: string;
+    tags: string[];
+    creationTimeSeconds: number;
+  }>;
+  fetched_at: string;
+}
+
+export interface RescheduleAction {
+  task_id: number;
+  task_title: string;
+  from_date: string;
+  to_date: string;
+  reason: string;
+}
+
 export interface ZetamacSession {
   id: number;
   played_at: string;

@@ -1,0 +1,185 @@
+{
+  "profile": {
+    "institution": "IIT Jodhpur",
+    "degree": "B.Tech CSE (2nd Year)",
+    "cgpa": 9.79,
+    "olympiad": "IOQM / RMO",
+    "cf_handle": "enigmadreamer",
+    "effective_start_date": "2026-11-30",
+    "end_date": "2028-12-31"
+  },
+  "daily_quotas": {
+    "normal_term": {
+      "zetamac_rounds": 3,
+      "green_book_problems": 4,
+      "cp_problems": 3,
+      "mit_cs229_hours": 0.5,
+      "project_hours": 0.8
+    },
+    "winter_break": {
+      "zetamac_rounds": 3,
+      "green_book_problems": 4,
+      "cp_problems": 4,
+      "mit_cs229_hours": 1.0,
+      "project_hours": 2.3
+    },
+    "exam_maintenance": {
+      "zetamac_rounds": 1,
+      "green_book_problems": 1,
+      "cp_problems": 1,
+      "mit_cs229_hours": 0,
+      "project_hours": 0
+    }
+  },
+  "phases": [
+    {
+      "id": 1,
+      "name": "Launchpad & Admin",
+      "window": "2026-11-30 to 2026-12-15",
+      "targets": [
+        "IIT Jodhpur internship rules in writing",
+        "40-problem CP pre-calibration + 3 virtuals (~1350+)",
+        "4 CS229 proofs on blank paper",
+        "Start MIT 18.642 selected lectures"
+      ]
+    },
+    {
+      "id": 2,
+      "name": "Winter Proof Build",
+      "window": "2026-12-16 to 2027-01-15",
+      "targets": [
+        "Ship Realistic Backtesting Engine",
+        "Ship Walk-Forward Financial Time-Series Model",
+        "Register WorldQuant BRAIN",
+        "Finalize Resume v2 + 100+ target companies"
+      ]
+    },
+    {
+      "id": 3,
+      "name": "Daily Grind + Internship + Contests",
+      "window": "2027-01-16 to 2027-04-30",
+      "targets": [
+        "150-250 internship applications",
+        "Written Summer 2027 offer by Apr 15",
+        "WorldQuant IQC Stage 1 & IMC Prosperity",
+        "Green Book finished, CF ~1500"
+      ]
+    },
+    {
+      "id": 4,
+      "name": "Summer Internship + Peak Prep",
+      "window": "2027-05-01 to 2027-07-31",
+      "targets": [
+        "45+ day internship with quantified impact",
+        "CF 1600+, Heard on the Street, C++ Options Pricer",
+        "WorldQuant Gold (10,000 pts) & Kaggle"
+      ]
+    },
+    {
+      "id": 5,
+      "name": "Quant Recruiting & Live Drills",
+      "window": "2027-08-01 to 2027-12-31",
+      "targets": [
+        "10+ full mock interviews",
+        "Market-making, Figgie, Fermi drills",
+        "3rd-year Quant Internship offer secured"
+      ]
+    },
+    {
+      "id": 6,
+      "name": "Internship & Placement",
+      "window": "2028-01-01 to 2028-12-31",
+      "targets": [
+        "Convert Summer 2028 Quant Internship to PPO or Final-Year Quant Offer"
+      ]
+    }
+  ],
+  "hard_gates": [
+    { "date": "2026-12-05", "title": "Admin Foundation Gate" },
+    { "date": "2026-12-15", "title": "Pre-Calibration & Proofs Gate" },
+    { "date": "2027-01-15", "title": "Winter Proof Build Gate" },
+    { "date": "2027-03-15", "title": "Outreach Volume & Midpoint Gate" },
+    { "date": "2027-04-15", "title": "Summer 2027 Written Offer Gate" },
+    { "date": "2027-04-30", "title": "Institute Approval & Green Book Gate" },
+    { "date": "2027-07-31", "title": "Peak Credentials Gate" },
+    { "date": "2027-08-31", "title": "Quant Recruiting Launch Gate" }
+  ],
+  "buffer_days_cadence": {
+    "interval_days": 8,
+    "purpose": "Sunday/8-day recovery, Mistake Log 24h/14d audit, and overdue task catch-up",
+    "upcoming_buffer_dates": [
+      "2026-12-13",
+      "2026-12-21",
+      "2026-12-29",
+      "2027-01-06",
+      "2027-01-14",
+      "2027-01-22"
+    ]
+  },
+  "cses_sections": [
+    {
+      "section": "Introductory Problems",
+      "target_count": 7,
+      "problems": [
+        "Weird Algorithm",
+        "Missing Number",
+        "Repetitions",
+        "Increasing Array",
+        "Permutations",
+        "Two Sets",
+        "Coin Piles"
+      ]
+    },
+    {
+      "section": "Sorting and Searching",
+      "target_count": 8,
+      "problems": [
+        "Distinct Numbers",
+        "Apartments",
+        "Ferris Wheel",
+        "Concert Tickets",
+        "Restaurant Customers",
+        "Movie Festival",
+        "Sum of Two Values",
+        "Maximum Subarray Sum"
+      ]
+    },
+    {
+      "section": "Dynamic Programming",
+      "target_count": 7,
+      "problems": [
+        "Dice Combinations",
+        "Minimizing Coins",
+        "Coin Combinations I",
+        "Coin Combinations II",
+        "Removing Digits",
+        "Grid Paths",
+        "Edit Distance"
+      ]
+    },
+    {
+      "section": "Graph Algorithms",
+      "target_count": 6,
+      "problems": [
+        "Counting Rooms",
+        "Labyrinth",
+        "Building Roads",
+        "Message Route",
+        "Shortest Routes I",
+        "Course Schedule"
+      ]
+    },
+    {
+      "section": "Tree Algorithms & Mathematics",
+      "target_count": 6,
+      "problems": [
+        "Subordinates",
+        "Tree Diameter",
+        "Exponentiation",
+        "Exponentiation II",
+        "Binomial Coefficients",
+        "Christmas Party"
+      ]
+    }
+  ]
+}
