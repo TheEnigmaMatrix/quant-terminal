@@ -17,7 +17,10 @@ import type {
 
 declare global {
   var __quantDb: Database.Database | undefined;
+  var __quantDbVersion: number | undefined;
 }
+
+const CURRENT_SCHEMA_VERSION = 3;
 
 function getLocalTodayIso(): string {
   const now = new Date();
@@ -32,7 +35,7 @@ function shiftDateIso(dateIso: string, deltaDays: number): string {
 }
 
 export function getDb(): Database.Database {
-  if (globalThis.__quantDb) {
+  if (globalThis.__quantDb && globalThis.__quantDbVersion === CURRENT_SCHEMA_VERSION) {
     return globalThis.__quantDb;
   }
 
@@ -42,7 +45,7 @@ export function getDb(): Database.Database {
   }
 
   const dbPath = path.join(dataDir, "quant.db");
-  const db = new Database(dbPath);
+  const db = globalThis.__quantDb ?? new Database(dbPath);
   db.pragma("journal_mode = WAL");
   db.pragma("foreign_keys = ON");
 
@@ -53,6 +56,7 @@ export function getDb(): Database.Database {
   seedExtensionsIfEmpty(db);
 
   globalThis.__quantDb = db;
+  globalThis.__quantDbVersion = CURRENT_SCHEMA_VERSION;
   return db;
 }
 
