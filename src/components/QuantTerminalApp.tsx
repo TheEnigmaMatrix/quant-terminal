@@ -99,11 +99,18 @@ export function QuantTerminalApp({
   const handleToggleExamMode = async () => {
     const nextExam = snapshot.today.exam_week === 1 ? 0 : 1;
     soundManager.play("tick");
-    await mutate("/api/daily-log", "PATCH", {
-      date: snapshot.today.date,
-      exam_week: nextExam,
-      operating_mode: nextExam === 1 ? "exam_maintenance" : "normal_term",
-    });
+    await Promise.all([
+      mutate("/api/daily-log", "PATCH", {
+        date: snapshot.today.date,
+        exam_week: nextExam,
+        operating_mode: nextExam === 1 ? "exam_maintenance" : "normal_term",
+      }),
+      fetch("/api/settings", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ exam_week_mode: nextExam ? "1" : "0" }),
+      }),
+    ]);
   };
 
   const handleSaveZetamac = async (payload: {

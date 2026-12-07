@@ -2,13 +2,23 @@
 
 import { useState } from "react";
 import { motion } from "framer-motion";
-import { Bot, KeyRound, Send, Sparkles } from "lucide-react";
+import { Bot, CalendarArrowUp, Check, KeyRound, Send, Sparkles } from "lucide-react";
+import { soundManager } from "@/lib/sounds";
+import type { RescheduleAction } from "@/lib/types";
 
 interface CoachResponse {
   mode: "gemini" | "local_heuristic";
   keyConfigured: boolean;
   model: string;
   reply: string;
+  errorNote?: string;
+}
+
+interface CheckinResponse {
+  mode: "gemini" | "local_heuristic";
+  keyConfigured: boolean;
+  feedback: string[];
+  reschedule_actions: RescheduleAction[];
   errorNote?: string;
 }
 
@@ -22,6 +32,42 @@ export function AiCoachPanel() {
   const [prompt, setPrompt] = useState("");
   const [loading, setLoading] = useState(false);
   const [data, setData] = useState<CoachResponse | null>(null);
+  const [checkinData, setCheckinData] = useState<CheckinResponse | null>(null);
+  const [appliedReschedule, setAppliedReschedule] = useState(false);
+
+  const runCheckin = async () => {
+    setLoading(true);
+    setAppliedReschedule(false);
+    try {
+      const res = await fetch("/api/checkin", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      if (res.ok) {
+        const json = (await res.json()) as CheckinResponse;
+        setCheckinData(json);
+        soundManager.play("day-logged");
+      }
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const applyReschedule = async () => {
+    if (!checkinData?.reschedule_actions?.length) return;
+    const res = await fetch("/api/checkin/apply", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        reschedule_actions: checkinData.reschedule_actions,
+      }),
+    });
+    if (res.ok) {
+      setAppliedReschedule(true);
+      soundManager.play("task-complete");
+    }
+  };
 
   const askCoach = async (customPrompt?: string) => {
     const q = (customPrompt ?? prompt).trim();
@@ -73,15 +119,26 @@ export function AiCoachPanel() {
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={() => askCoach("")}
-          disabled={loading}
-          className="inline-flex items-center gap-1.5 rounded-xl bg-white px-3.5 py-2 text-xs font-bold text-[#07090C] transition hover:bg-white/90 disabled:opacity-50"
-        >
-          <Sparkles className="h-3.5 w-3.5" />
-          {loading ? "Analyzing..." : "Generate Daily Brief"}
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={runCheckin}
+            disabled={loading}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-[#00A8FF]/40 bg-[#00A8FF]/15 px-3 py-2 text-xs font-bold text-[#00A8FF] transition hover:bg-[#00A8FF]/25 disabled:opacity-50"
+          >
+            <CalendarArrowUp className="h-3.5 w-3.5" />
+            EOD Re-Scheduler
+          </button>
+          <button
+            type="button"
+            onClick={() => askCoach("")}
+            disabled={loading}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-white px-3.5 py-2 text-xs font-bold text-[#07090C] transition hover:bg-white/90 disabled:opacity-50"
+          >
+            <Sparkles className="h-3.5 w-3.5" />
+            {loading ? "Analyzing..." : "Daily Brief"}
+          </button>
+        </div>
       </div>
 
       <div className="mt-3 flex flex-wrap gap-2">
@@ -97,6 +154,55 @@ export function AiCoachPanel() {
           </button>
         ))}
       </div>
+
+      {checkinData && (
+        <div className="mt-4 rounded-xl border border-[#00A8FF]/30 bg-[#08090A] p-4">
+          <div className="mb-2 flex items-center justify-between text-[10px] font-bold uppercase tracking-widest text-[#00A8FF]">
+            <span>EOD Check-In & Re-Scheduler ({checkinData.mode})</span>
+            {!checkinData.keyConfigured && (
+              <span className="text-[#FFD60A]">Add GEMINI_API_KEY in .env.local</span>
+            )}
+          </div>
+          <ul className="space-y-1.5 text-xs text-[#E2E8F0]">
+            {checkinData.feedback.map((bullet, idx) => (
+              <li key={idx} className="flex gap-2">
+                <span className="font-mono text-[#00A8FF]">•</span>
+                <span>{bullet}</span>
+              </li>
+            ))}
+          </ul>
+          {checkinData.reschedule_actions.length > 0 && (
+            <div className="mt-3 border-t border-[#22262C] pt-3">
+              <div className="mb-2 text-[11px] font-bold text-[#FFD60A]">
+                Proposed Buffer Day Moves ({checkinData.reschedule_actions.length}):
+              </div>
+              <div className="space-y-1.5 text-[11px] text-[#C4CED9]">
+                {checkinData.reschedule_actions.map((act) => (
+                  <div
+                    key={act.task_id}
+                    className="rounded-lg border border-[#22262C] bg-[#121417] px-2.5 py-1.5"
+                  >
+                    <strong className="text-white">{act.task_title}</strong>:{" "}
+                    <span className="font-mono text-[#8B949E]">{act.from_date}</span> →{" "}
+                    <span className="font-mono text-[#00E676]">{act.to_date}</span>
+                  </div>
+                ))}
+              </div>
+              <button
+                type="button"
+                onClick={applyReschedule}
+                disabled={appliedReschedule}
+                className="mt-2.5 inline-flex items-center gap-1.5 rounded-lg bg-[#00E676] px-3 py-1.5 text-xs font-bold text-[#08090A] disabled:opacity-60"
+              >
+                <Check className="h-3.5 w-3.5" />
+                {appliedReschedule
+                  ? "Reschedule Applied to SQLite"
+                  : "Apply Reschedule to Buffer Day"}
+              </button>
+            </div>
+          )}
+        </div>
+      )}
 
       {data && (
         <div className="mt-4 rounded-xl border border-white/10 bg-[#07090C]/90 p-4">

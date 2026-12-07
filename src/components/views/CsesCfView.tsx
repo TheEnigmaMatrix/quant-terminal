@@ -1,9 +1,25 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { motion } from "framer-motion";
-import { Check, Code2, Copy, Lock, Minus, Plus, ShieldCheck, Terminal } from "lucide-react";
-import type { CpDrillItem, DashboardSnapshot } from "@/lib/types";
+import {
+  Check,
+  Code2,
+  Copy,
+  Lock,
+  Minus,
+  Plus,
+  RefreshCw,
+  ShieldCheck,
+  Terminal,
+} from "lucide-react";
+import { soundManager } from "@/lib/sounds";
+import type {
+  CodeforcesCache,
+  CpDrillItem,
+  CsesProblemItem,
+  DashboardSnapshot,
+} from "@/lib/types";
 import { SpringCheckbox } from "../whoop/SpringCheckbox";
 
 interface CsesCfViewProps {
@@ -51,6 +67,77 @@ export function CsesCfView({ snapshot, onUpdateDrill }: CsesCfViewProps) {
   const { cpDrills, signals } = snapshot;
   const [activeTrack, setActiveTrack] = useState<"ALL" | CpDrillItem["track"]>("ALL");
   const [copiedCpp, setCopiedCpp] = useState(false);
+  const [cfData, setCfData] = useState<CodeforcesCache | null>(null);
+  const [cfHandle, setCfHandle] = useState("enigmadreamer");
+  const [cfLoading, setCfLoading] = useState(false);
+  const [cfSource, setCfSource] = useState<string>("");
+  const [csesProblems, setCsesProblems] = useState<CsesProblemItem[]>([]);
+
+  const loadCf = async (refresh = false, customHandle?: string) => {
+    setCfLoading(true);
+    try {
+      const h = customHandle ?? cfHandle;
+      const res = await fetch(
+        `/api/codeforces?handle=${encodeURIComponent(h)}${refresh ? "&refresh=1" : ""}`
+      );
+      if (res.ok) {
+        const json = (await res.json()) as {
+          source: string;
+          data?: CodeforcesCache;
+        };
+        if (json.data) {
+          setCfData(json.data);
+          setCfHandle(json.data.handle);
+        }
+        setCfSource(json.source);
+      }
+    } finally {
+      setCfLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetch(`/api/codeforces?handle=${encodeURIComponent(cfHandle)}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((json) => {
+        if (json?.data) {
+          setCfData(json.data as CodeforcesCache);
+          setCfHandle((json.data as CodeforcesCache).handle);
+        }
+        if (json?.source) setCfSource(String(json.source));
+      })
+      .catch(() => {});
+
+    fetch("/api/cses")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => {
+        if (j?.problems) setCsesProblems(j.problems as CsesProblemItem[]);
+      })
+      .catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const toggleCsesProblem = async (id: number, nextCompleted: boolean) => {
+    soundManager.play(nextCompleted ? "task-complete" : "tick");
+    const res = await fetch("/api/cses", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id, completed: nextCompleted }),
+    });
+    if (res.ok) {
+      const json = (await res.json()) as { problems: CsesProblemItem[] };
+      setCsesProblems(json.problems);
+    }
+  };
+
+  const saveHandleAndSync = async () => {
+    await fetch("/api/settings", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ cf_handle: cfHandle.trim() || "enigmadreamer" }),
+    });
+    await loadCf(true, cfHandle.trim() || "enigmadreamer");
+  };
 
   const csesPre = cpDrills.find((d) => d.id === "cses-intro-sort")?.completed_count ?? 0;
   const cp31Pre = cpDrills.find((d) => d.id === "cp31-1100-1300")?.completed_count ?? 0;
@@ -127,6 +214,100 @@ export function CsesCfView({ snapshot, onUpdateDrill }: CsesCfViewProps) {
             Protect 6-contest calibration window
           </div>
         </div>
+      </div>
+
+      {/* Live Codeforces Auto-Sync Card */}
+      <div className="whoop-card rounded-2xl p-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div className="whoop-label text-[#00A8FF]">
+              Codeforces Auto-Sync ({cfSource || "standby"})
+            </div>
+            <h2 className="mt-0.5 text-sm font-bold text-white">
+              Live Profile, Rating Delta & Topic Breakdown
+            </h2>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <input
+              type="text"
+              value={cfHandle}
+              onChange={(e) => setCfHandle(e.target.value)}
+              placeholder="CF Handle"
+              className="w-36 rounded-lg border border-[#22262C] bg-[#08090A] px-2.5 py-1.5 font-mono text-xs text-white outline-none focus:border-[#00A8FF]"
+            />
+            <button
+              type="button"
+              onClick={saveHandleAndSync}
+              disabled={cfLoading}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#00A8FF] px-3 py-1.5 text-xs font-bold text-[#08090A] transition hover:bg-[#33BAFF] disabled:opacity-60"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${cfLoading ? "animate-spin" : ""}`} />
+              {cfLoading ? "Syncing..." : "Sync CF"}
+            </button>
+          </div>
+        </div>
+
+        {cfData ? (
+          <div className="mt-4 space-y-3">
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              <div className="rounded-xl border border-[#22262C] bg-[#08090A] p-3">
+                <div className="whoop-label text-[9px]">Handle / Rank</div>
+                <div className="mt-1 font-mono text-sm font-bold text-white">
+                  {cfData.handle}
+                </div>
+                <div className="text-[11px] capitalize text-[#00A8FF]">
+                  {cfData.rank_name}
+                </div>
+              </div>
+              <div className="rounded-xl border border-[#22262C] bg-[#08090A] p-3">
+                <div className="whoop-label text-[9px]">Rating / Max</div>
+                <div className="mt-1 font-mono text-lg font-bold text-white tabular-nums">
+                  {cfData.rating}{" "}
+                  <span className="text-xs font-normal text-[#8B949E]">
+                    (max {cfData.max_rating})
+                  </span>
+                </div>
+              </div>
+              <div className="rounded-xl border border-[#22262C] bg-[#08090A] p-3">
+                <div className="whoop-label text-[9px]">Last Contest Delta</div>
+                <div
+                  className="mt-1 font-mono text-lg font-bold tabular-nums"
+                  style={{
+                    color: cfData.rating_delta >= 0 ? "#00E676" : "#FF3B30",
+                  }}
+                >
+                  {cfData.rating_delta >= 0
+                    ? `+${cfData.rating_delta}`
+                    : cfData.rating_delta}
+                </div>
+              </div>
+              <div className="rounded-xl border border-[#22262C] bg-[#08090A] p-3">
+                <div className="whoop-label text-[9px]">Solved Today</div>
+                <div className="mt-1 font-mono text-lg font-bold text-[#00E676] tabular-nums">
+                  {cfData.daily_solved_count}
+                </div>
+              </div>
+            </div>
+
+            {cfData.tag_breakdown.length > 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                {cfData.tag_breakdown.map((t) => (
+                  <span
+                    key={t.tag}
+                    className="rounded-md border border-[#22262C] bg-[#08090A] px-2 py-1 font-mono text-[11px] text-[#D0D7DE]"
+                  >
+                    {t.tag}: <strong className="text-[#00A8FF]">{t.count}</strong>
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+        ) : (
+          <p className="mt-3 text-xs text-[#8B949E]">
+            Click &quot;Sync CF&quot; to fetch live ratings, daily solved count, and tag breakdown from Codeforces API.
+          </p>
+        )}
       </div>
 
       {/* Problem Trackers */}
@@ -245,6 +426,48 @@ export function CsesCfView({ snapshot, onUpdateDrill }: CsesCfViewProps) {
           })}
         </div>
       </div>
+
+      {/* CSES Problem Checklist */}
+      {csesProblems.length > 0 && (
+        <div className="whoop-card rounded-2xl p-5">
+          <div className="mb-3 flex items-center justify-between">
+            <div>
+              <div className="whoop-label">SQLite Problem Checklist</div>
+              <h3 className="text-sm font-bold text-white">
+                CSES Core Problem Set ({csesProblems.filter((p) => p.completed === 1).length}/{csesProblems.length})
+              </h3>
+            </div>
+          </div>
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            {csesProblems.map((p) => {
+              const done = p.completed === 1;
+              return (
+                <div
+                  key={p.id}
+                  onClick={() => toggleCsesProblem(p.id, !done)}
+                  className={`flex cursor-pointer items-center gap-2.5 rounded-xl border px-3 py-2 text-xs transition ${
+                    done
+                      ? "border-[#00E676]/30 bg-[#00E676]/5 text-[#00E676]"
+                      : "border-[#22262C] bg-[#08090A] text-[#D0D7DE] hover:border-[#2F353D]"
+                  }`}
+                >
+                  <SpringCheckbox
+                    checked={done}
+                    accentColor="#00E676"
+                    onChange={() => toggleCsesProblem(p.id, !done)}
+                  />
+                  <div className="min-w-0">
+                    <div className="truncate font-semibold">{p.title}</div>
+                    <div className="truncate text-[10px] text-[#8B949E]">
+                      {p.section}
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {/* 25-Line C++ Template */}
       <div className="whoop-card rounded-2xl p-5">
