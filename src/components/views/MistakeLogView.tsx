@@ -8,6 +8,7 @@ import {
   Clock,
   Plus,
   RotateCcw,
+  Search,
   Trash2,
 } from "lucide-react";
 import type {
@@ -55,6 +56,7 @@ export function MistakeLogView({
   const { mistakes, overdueUpsolvesCount, redoDueCount } = snapshot;
   const [filterCat, setFilterCat] = useState<"ALL" | MistakeCategory>("ALL");
   const [filterStatus, setFilterStatus] = useState<"ALL" | MistakeStatus>("ALL");
+  const [searchQuery, setSearchQuery] = useState("");
   const [showForm, setShowForm] = useState(false);
 
   const [title, setTitle] = useState("");
@@ -65,9 +67,14 @@ export function MistakeLogView({
   const [fixNote, setFixNote] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
+  const q = searchQuery.trim().toLowerCase();
   const filtered = mistakes.filter((m) => {
     if (filterCat !== "ALL" && m.category !== filterCat) return false;
     if (filterStatus !== "ALL" && m.status !== filterStatus) return false;
+    if (q) {
+      const hay = `${m.problem_title} ${m.source} ${m.root_cause} ${m.pattern} ${m.fix_note}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
     return true;
   });
 
@@ -136,6 +143,16 @@ export function MistakeLogView({
       <div className="whoop-card rounded-2xl p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2">
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#8B949E]" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search title, root cause, pattern..."
+                className="w-52 rounded-lg border border-[#22262C] bg-[#08090A] py-1.5 pl-8 pr-3 text-xs text-white placeholder-[#64748B] outline-none focus:border-[#00A8FF]"
+              />
+            </div>
             {CATEGORIES.map((c) => (
               <button
                 key={c}
@@ -296,7 +313,7 @@ export function MistakeLogView({
                         {m.status === "redo_due" && (
                           <span className="inline-flex items-center gap-1 rounded-full bg-[#FFD60A]/15 px-2 py-0.5 text-[10px] font-bold text-[#FFD60A]">
                             <RotateCcw className="h-3 w-3" />
-                            2-Week Redo ({m.redo_due_date})
+                            Redo Due (14 Days)
                           </span>
                         )}
                         {(m.status === "upsolved" || m.status === "mastered") && (

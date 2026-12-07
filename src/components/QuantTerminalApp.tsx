@@ -286,6 +286,7 @@ export function QuantTerminalApp({
         overdueUpsolvesCount={overdueUpsolvesCount}
         yesterdayStrain={yesterdayStrain}
         onSave={handleUpdateDailyLog}
+        onSnapshotUpdate={setSnapshot}
       />
     </div>
   );

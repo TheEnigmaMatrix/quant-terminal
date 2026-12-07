@@ -243,7 +243,7 @@ export function CsesCfView({ snapshot, onUpdateDrill }: CsesCfViewProps) {
               className="inline-flex items-center gap-1.5 rounded-lg bg-[#00A8FF] px-3 py-1.5 text-xs font-bold text-[#08090A] transition hover:bg-[#33BAFF] disabled:opacity-60"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${cfLoading ? "animate-spin" : ""}`} />
-              {cfLoading ? "Syncing..." : "Sync CF"}
+              {cfLoading ? "Syncing..." : "Sync Now"}
             </button>
           </div>
         </div>
@@ -427,44 +427,65 @@ export function CsesCfView({ snapshot, onUpdateDrill }: CsesCfViewProps) {
         </div>
       </div>
 
-      {/* CSES Problem Checklist */}
+      {/* Categorized CSES Problem Checklist */}
       {csesProblems.length > 0 && (
         <div className="whoop-card rounded-2xl p-5">
-          <div className="mb-3 flex items-center justify-between">
+          <div className="mb-4 flex items-center justify-between">
             <div>
-              <div className="whoop-label">SQLite Problem Checklist</div>
+              <div className="whoop-label">Categorized SQLite Problem Checklist</div>
               <h3 className="text-sm font-bold text-white">
                 CSES Core Problem Set ({csesProblems.filter((p) => p.completed === 1).length}/{csesProblems.length})
               </h3>
             </div>
           </div>
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
-            {csesProblems.map((p) => {
-              const done = p.completed === 1;
-              return (
-                <div
-                  key={p.id}
-                  onClick={() => toggleCsesProblem(p.id, !done)}
-                  className={`flex cursor-pointer items-center gap-2.5 rounded-xl border px-3 py-2 text-xs transition ${
-                    done
-                      ? "border-[#00E676]/30 bg-[#00E676]/5 text-[#00E676]"
-                      : "border-[#22262C] bg-[#08090A] text-[#D0D7DE] hover:border-[#2F353D]"
-                  }`}
-                >
-                  <SpringCheckbox
-                    checked={done}
-                    accentColor="#00E676"
-                    onChange={() => toggleCsesProblem(p.id, !done)}
-                  />
-                  <div className="min-w-0">
-                    <div className="truncate font-semibold">{p.title}</div>
-                    <div className="truncate text-[10px] text-[#8B949E]">
-                      {p.section}
+
+          <div className="space-y-4">
+            {Array.from(new Set(csesProblems.map((p) => p.section))).map(
+              (sectionName) => {
+                const secItems = csesProblems.filter(
+                  (p) => p.section === sectionName
+                );
+                const secDone = secItems.filter((p) => p.completed === 1).length;
+                return (
+                  <div
+                    key={sectionName}
+                    className="rounded-xl border border-[#22262C] bg-[#08090A] p-3.5"
+                  >
+                    <div className="mb-2.5 flex items-center justify-between">
+                      <span className="text-xs font-bold text-white">
+                        {sectionName}
+                      </span>
+                      <span className="font-mono text-[11px] font-bold text-[#00A8FF] tabular-nums">
+                        {secDone}/{secItems.length}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                      {secItems.map((p) => {
+                        const done = p.completed === 1;
+                        return (
+                          <div
+                            key={p.id}
+                            onClick={() => toggleCsesProblem(p.id, !done)}
+                            className={`flex cursor-pointer items-center gap-2.5 rounded-lg border px-3 py-2 text-xs transition ${
+                              done
+                                ? "border-[#00E676]/30 bg-[#00E676]/5 text-[#00E676]"
+                                : "border-[#22262C] bg-[#121417] text-[#D0D7DE] hover:border-[#2F353D]"
+                            }`}
+                          >
+                            <SpringCheckbox
+                              checked={done}
+                              accentColor="#00E676"
+                              onChange={() => toggleCsesProblem(p.id, !done)}
+                            />
+                            <span className="truncate font-semibold">{p.title}</span>
+                          </div>
+                        );
+                      })}
                     </div>
                   </div>
-                </div>
-              );
-            })}
+                );
+              }
+            )}
           </div>
         </div>
       )}

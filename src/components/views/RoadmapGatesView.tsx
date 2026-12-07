@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { motion } from "framer-motion";
 import { CalendarClock, Flag, Minus, Plus, ShieldAlert } from "lucide-react";
 import { getActivePhase, MASTER_PHASES, OVERLOAD_CUT_PRIORITY } from "@/lib/roadmap-data";
 import type {
@@ -10,6 +11,7 @@ import type {
   DashboardSnapshot,
   GateStatus,
   QuantSignals,
+  TaskItem,
 } from "@/lib/types";
 import { SpringCheckbox } from "../whoop/SpringCheckbox";
 import { InternshipsCrmView } from "./InternshipsCrmView";
@@ -61,6 +63,29 @@ export function RoadmapGatesView({
   const [activeGroup, setActiveGroup] =
     useState<ChecklistItem["phase_group"]>("phase_1_2");
   const [sectionMode, setSectionMode] = useState<"timeline" | "outreach">("timeline");
+  const [bufferTasks, setBufferTasks] = useState<TaskItem[]>([]);
+
+  useEffect(() => {
+    fetch(`/api/tasks?date=${encodeURIComponent(today.date)}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => {
+        if (j?.tasks) {
+          setBufferTasks(
+            (j.tasks as TaskItem[]).filter((t) => t.is_buffer_day === 1)
+          );
+        }
+      })
+      .catch(() => {});
+  }, [today.date]);
+
+  const getPhaseCompletionPct = (phaseId: number) => {
+    const groupKey: ChecklistItem["phase_group"] =
+      phaseId <= 2 ? "phase_1_2" : phaseId <= 4 ? "phase_3_4" : "phase_5_6";
+    const items = checklist.filter((c) => c.phase_group === groupKey);
+    if (items.length === 0) return 0;
+    const done = items.filter((c) => c.completed === 1).length;
+    return Math.round((done / items.length) * 100);
+  };
 
   const visibleItems = checklist.filter((c) => c.phase_group === activeGroup);
   const completedCount = visibleItems.filter((c) => c.completed === 1).length;
@@ -178,6 +203,7 @@ export function RoadmapGatesView({
             <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
               {MASTER_PHASES.map((phase) => {
                 const isActive = phase.id === activePhase.id;
+                const pct = getPhaseCompletionPct(phase.id);
                 return (
                   <div
                     key={phase.id}
@@ -191,16 +217,29 @@ export function RoadmapGatesView({
                       <span className="font-mono text-[11px] font-bold text-[#00A8FF]">
                         {phase.window}
                       </span>
-                      {isActive && (
-                        <span className="rounded-full bg-[#00E676]/20 px-2 py-0.5 font-mono text-[10px] font-bold uppercase text-[#00E676]">
-                          Active
+                      <div className="flex items-center gap-1.5">
+                        <span className="font-mono text-[10px] font-bold text-[#00E676] tabular-nums">
+                          {pct}%
                         </span>
-                      )}
+                        {isActive && (
+                          <span className="rounded-full bg-[#00E676]/20 px-2 py-0.5 font-mono text-[10px] font-bold uppercase text-[#00E676]">
+                            Active
+                          </span>
+                        )}
+                      </div>
                     </div>
                     <div className="mt-1 text-sm font-bold text-white">
                       {phase.name}
                     </div>
-                    <p className="mt-1.5 text-xs text-[#C4CED9]">
+                    <div className="mt-2 h-1 w-full overflow-hidden rounded-full bg-[#121417]">
+                      <motion.div
+                        initial={false}
+                        animate={{ width: `${pct}%` }}
+                        transition={{ type: "spring", stiffness: 160, damping: 24 }}
+                        className="h-full bg-[#00E676]"
+                      />
+                    </div>
+                    <p className="mt-2 text-xs text-[#C4CED9]">
                       {phase.objectives}
                     </p>
                     <div className="mt-2 border-t border-[#22262C] pt-2 text-[11px] text-[#8B949E]">
@@ -211,6 +250,22 @@ export function RoadmapGatesView({
                 );
               })}
             </div>
+
+            {bufferTasks.length > 0 && (
+              <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-[#22262C] pt-3 text-xs">
+                <span className="whoop-label text-[#FFD60A]">
+                  Scheduled Buffer Days:
+                </span>
+                {bufferTasks.map((bt) => (
+                  <span
+                    key={bt.id}
+                    className="rounded-lg border border-[#FFD60A]/30 bg-[#FFD60A]/10 px-2.5 py-1 font-mono text-[11px] font-bold text-[#FFD60A]"
+                  >
+                    {bt.scheduled_date}
+                  </span>
+                ))}
+              </div>
+            )}
           </div>
 
           {/* Section 09 Hard Gates */}

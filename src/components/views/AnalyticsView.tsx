@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import {
   Bar,
   BarChart,
@@ -20,7 +20,6 @@ import {
 } from "recharts";
 import { Award, Check, Code2, Cpu, Flame, TrendingUp, Zap } from "lucide-react";
 import { OPERATING_MODES } from "@/lib/roadmap-data";
-import { computeDayMetrics } from "@/lib/whoop-engine";
 import type { DashboardSnapshot, QuantSignals } from "@/lib/types";
 
 interface AnalyticsViewProps {
@@ -28,40 +27,80 @@ interface AnalyticsViewProps {
   onUpdateSignals: (patch: Partial<QuantSignals>) => Promise<void>;
 }
 
-function buildHeatmapDays(snapshot: DashboardSnapshot) {
-  const byDate = new Map<string, { strain: number; recovery: number; hours: number }>();
+type HeatmapFilter = "All" | "DSA" | "Quant" | "ML" | "Zetamac";
+
+function build365Heatmap(snapshot: DashboardSnapshot, filter: HeatmapFilter) {
+  const byDate = new Map<
+    string,
+    { score: number; label: string; strain: number; recovery: number }
+  >();
+
   for (const h of snapshot.history) {
-    byDate.set(h.log.date, {
+    const l = h.log;
+    let score = 0;
+    let label = "";
+
+    if (filter === "All") {
+      score = h.metrics.strain;
+      label = `Strain ${h.metrics.strain.toFixed(1)} • ${h.metrics.totalHours}h`;
+    } else if (filter === "DSA") {
+      const solved =
+        l.cp_cses_solved +
+        l.cp_31_solved +
+        l.cp_atcoder_solved +
+        l.virtual_contests * 3 +
+        l.live_contests * 3;
+      score = solved * 3.5;
+      label = `${solved} DSA/CP solved`;
+    } else if (filter === "Quant") {
+      const gb =
+        l.green_book_ch124 + l.green_book_ch567 + l.other_prob_problems;
+      score = gb * 4;
+      label = `${gb} Quant Prob solved`;
+    } else if (filter === "ML") {
+      score = l.project_hours * 7 + (l.review_mins / 60) * 5;
+      label = `${l.project_hours}h ML • ${l.review_mins}m Theory`;
+    } else {
+      score = l.zetamac_rounds * 5;
+      label = `${l.zetamac_rounds} Zetamac rounds (best ${l.zetamac_best})`;
+    }
+
+    byDate.set(l.date, {
+      score,
+      label,
       strain: h.metrics.strain,
       recovery: h.metrics.recovery,
-      hours: h.metrics.totalHours,
     });
   }
 
   const today = snapshot.today.date;
   const [y, m, d] = today.split("-").map(Number);
-  const days: Array<{ date: string; strain: number; recovery: number; hours: number }> = [];
+  const days: Array<{
+    date: string;
+    score: number;
+    label: string;
+    recovery: number;
+  }> = [];
 
-  // 12 weeks = 84 days ending today
-  for (let offset = -83; offset <= 0; offset++) {
+  for (let offset = -364; offset <= 0; offset++) {
     const dt = new Date(Date.UTC(y, m - 1, d + offset));
     const iso = dt.toISOString().slice(0, 10);
     const hit = byDate.get(iso);
     days.push({
       date: iso,
-      strain: hit?.strain ?? 0,
+      score: hit?.score ?? 0,
+      label: hit?.label ?? "Rest / No logs",
       recovery: hit?.recovery ?? 0,
-      hours: hit?.hours ?? 0,
     });
   }
   return days;
 }
 
-function heatCellColor(strain: number): string {
-  if (strain <= 0) return "#121417";
-  if (strain < 8) return "#0D3B55";
-  if (strain < 13) return "#006CA6";
-  if (strain < 16.5) return "#00A8FF";
+function heatCellColor(score: number): string {
+  if (score <= 0) return "#121417";
+  if (score < 7) return "#0D3B55";
+  if (score < 12.5) return "#006CA6";
+  if (score < 16.5) return "#00A8FF";
   return "#00E676";
 }
 
@@ -73,6 +112,7 @@ export function AnalyticsView({
     snapshot;
   const modeCfg = OPERATING_MODES[today.operating_mode];
 
+  const [heatFilter, setHeatFilter] = useState<HeatmapFilter>("All");
   const [cfInput, setCfInput] = useState(String(signals.current_cf_rating));
   const [wqInput, setWqInput] = useState(String(signals.worldquant_points));
   const [virtualInput, setVirtualInput] = useState(
@@ -81,11 +121,22 @@ export function AnalyticsView({
   const [mocksInput, setMocksInput] = useState(String(signals.mocks_completed));
   const [savedToast, setSavedToast] = useState(false);
 
-  const heatmapDays = buildHeatmapDays(snapshot);
+  const heatmapDays = useMemo(
+    () => build365Heatmap(snapshot, heatFilter),
+    [snapshot, heatFilter]
+  );
+
   const chartData = history.slice(-14).map((h) => ({
     date: h.log.date.slice(5),
     strain: h.metrics.strain,
     recovery: h.metrics.recovery,
+  }));
+
+  const cfVelocityData = history.slice(-14).map((h) => ({
+    date: h.log.date.slice(5),
+    cfRating: h.log.cp_cf_rating,
+    solvedDaily:
+      h.log.cp_cses_solved + h.log.cp_31_solved + h.log.cp_atcoder_solved,
   }));
 
   const budgetData = [
@@ -117,41 +168,59 @@ export function AnalyticsView({
     date: s.played_at.slice(5, 10),
   }));
 
-  // 5-Pillar Quant Readiness Radar (0 - 100)
-  const mentalMathScore = Math.min(100, Math.round((signals.zetamac_best_ever / 65) * 100));
+  // 5-Axis Cross-Field Rating Radar (0 - 100):
+  // DSA (CF/CSES), Quant Math, Mental Math (Zetamac), ML/Projects, Theory
   const cpSolvedSum = cpDrills.reduce((acc, c) => acc + c.completed_count, 0);
   const cpTargetSum = Math.max(1, cpDrills.reduce((acc, c) => acc + c.target_count, 0));
-  const cpScore = Math.min(
+  const dsaAxis = Math.min(
     100,
-    Math.round(((signals.current_cf_rating - 1000) / 650) * 60 + (cpSolvedSum / cpTargetSum) * 40)
-  );
-  const cs229Done = checklist.filter((c) => c.phase_group === "cs229" && c.completed === 1).length;
-  const probDone = history.reduce(
-    (acc, h) => acc + h.log.green_book_ch124 + h.log.green_book_ch567 + h.log.other_prob_problems,
-    0
-  );
-  const probScore = Math.min(100, Math.round((probDone / 40) * 60 + (cs229Done / 4) * 40));
-  const quantMlScore = Math.min(
-    100,
-    Math.round(
-      (signals.worldquant_points / 10000) * 50 +
-        (signals.backtester_status.includes("Deployed") ? 25 : 10) +
-        (signals.timeseries_status.includes("Deployed") ? 25 : 5)
+    Math.max(
+      15,
+      Math.round(
+        ((signals.current_cf_rating - 1000) / 650) * 60 +
+          (cpSolvedSum / cpTargetSum) * 40
+      )
     )
   );
-  const avgRec =
-    history.length > 0
-      ? Math.round(
-          history.reduce((acc, h) => acc + h.metrics.recovery, 0) / history.length
-        )
-      : computeDayMetrics(today).recovery;
+  const probDone = history.reduce(
+    (acc, h) =>
+      acc + h.log.green_book_ch124 + h.log.green_book_ch567 + h.log.other_prob_problems,
+    0
+  );
+  const quantMathAxis = Math.min(100, Math.max(15, Math.round((probDone / 35) * 100)));
+  const mentalMathAxis = Math.min(
+    100,
+    Math.round((signals.zetamac_best_ever / 65) * 100)
+  );
+  const mlProjectsAxis = Math.min(
+    100,
+    Math.max(
+      15,
+      Math.round(
+        (signals.worldquant_points / 10000) * 40 +
+          (signals.backtester_status.includes("Deployed") ? 30 : 12) +
+          (signals.timeseries_status.includes("Deployed") ? 30 : 8)
+      )
+    )
+  );
+  const theoryItems = checklist.filter(
+    (c) => c.phase_group === "cs229" || c.phase_group === "mit_18642"
+  );
+  const theoryDone = theoryItems.filter((c) => c.completed === 1).length;
+  const theoryAxis = Math.min(
+    100,
+    Math.max(
+      15,
+      Math.round((theoryDone / Math.max(1, theoryItems.length)) * 100)
+    )
+  );
 
   const radarData = [
-    { pillar: "Mental Math", value: mentalMathScore },
-    { pillar: "Probability", value: probScore },
-    { pillar: "CP & DSA", value: Math.max(20, cpScore) },
-    { pillar: "Quant-ML", value: quantMlScore },
-    { pillar: "Recovery", value: avgRec },
+    { pillar: "DSA (CF/CSES)", value: dsaAxis },
+    { pillar: "Quant Math", value: quantMathAxis },
+    { pillar: "Mental Math", value: mentalMathAxis },
+    { pillar: "ML / Projects", value: mlProjectsAxis },
+    { pillar: "Theory", value: theoryAxis },
   ];
 
   const handleSaveSignals = async () => {
@@ -167,79 +236,93 @@ export function AnalyticsView({
 
   return (
     <div className="space-y-5">
-      {/* Row 1: 84-Day Consistency Heatmap + 5-Pillar Readiness Radar */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-        <div className="whoop-card rounded-2xl p-5 lg:col-span-7">
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <Flame className="h-4 w-4 text-[#00A8FF]" />
-              <div>
-                <div className="whoop-label">12-Week Consistency Heatmap</div>
-                <h2 className="text-sm font-bold text-white">
-                  84-Day Strain Intensity Matrix
-                </h2>
-              </div>
-            </div>
-            <div className="flex items-center gap-1.5 text-[10px] font-mono text-[#8B949E]">
-              <span>Rest</span>
-              {["#121417", "#0D3B55", "#006CA6", "#00A8FF", "#00E676"].map((c) => (
-                <span
-                  key={c}
-                  className="h-3 w-3 rounded-[3px] border border-[#22262C]"
-                  style={{ backgroundColor: c }}
-                />
-              ))}
-              <span>Peak</span>
+      {/* Row 1: 365-Day Multi-Track Activity Heatmap */}
+      <div className="whoop-card rounded-2xl p-5">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <Flame className="h-4 w-4 text-[#00A8FF]" />
+            <div>
+              <div className="whoop-label">365-Day Multi-Track Activity Heatmap</div>
+              <h2 className="text-sm font-bold text-white">
+                53-Week Consistency Matrix ({heatFilter})
+              </h2>
             </div>
           </div>
 
-          <div className="grid grid-flow-col grid-rows-7 gap-1.5 overflow-x-auto pb-1">
-            {heatmapDays.map((cell) => (
-              <div
-                key={cell.date}
-                title={`${cell.date} • Strain ${cell.strain.toFixed(1)} • Rec ${cell.recovery}% • ${cell.hours}h`}
-                className="h-4 w-4 rounded-[4px] border border-[#22262C] transition-transform hover:scale-125"
-                style={{ backgroundColor: heatCellColor(cell.strain) }}
-              />
-            ))}
-          </div>
-
-          <div className="mt-4 grid grid-cols-3 gap-2 border-t border-[#22262C] pt-3">
-            <div>
-              <div className="whoop-label text-[9px]">Active Streak</div>
-              <div className="font-mono text-lg font-bold text-white tabular-nums">
-                {snapshot.streakDays}d
-              </div>
-            </div>
-            <div>
-              <div className="whoop-label text-[9px]">7d Total Hours</div>
-              <div className="font-mono text-lg font-bold text-[#00A8FF] tabular-nums">
-                {weeklyHours.total}h
-              </div>
-            </div>
-            <div>
-              <div className="whoop-label text-[9px]">Avg Recovery</div>
-              <div className="font-mono text-lg font-bold text-[#00E676] tabular-nums">
-                {avgRec}%
-              </div>
-            </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {(["All", "DSA", "Quant", "ML", "Zetamac"] as HeatmapFilter[]).map(
+              (f) => (
+                <button
+                  key={f}
+                  type="button"
+                  onClick={() => setHeatFilter(f)}
+                  className={`rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
+                    heatFilter === f
+                      ? "bg-white text-[#08090A]"
+                      : "border border-[#22262C] bg-[#08090A] text-[#8B949E] hover:text-white"
+                  }`}
+                >
+                  {f}
+                </button>
+              )
+            )}
           </div>
         </div>
 
+        <div className="overflow-x-auto pb-2">
+          <div className="grid w-max grid-flow-col grid-rows-7 gap-1">
+            {heatmapDays.map((cell) => (
+              <div
+                key={cell.date}
+                title={`${cell.date} • ${cell.label}`}
+                className="h-3 w-3 rounded-[3px] border border-[#22262C] transition-transform hover:scale-125"
+                style={{ backgroundColor: heatCellColor(cell.score) }}
+              />
+            ))}
+          </div>
+        </div>
+
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[#22262C] pt-3 text-[11px] text-[#8B949E]">
+          <span>
+            Active Streak:{" "}
+            <strong className="font-mono text-white tabular-nums">
+              {snapshot.streakDays}d
+            </strong>{" "}
+            • 7d Logged:{" "}
+            <strong className="font-mono text-[#00A8FF] tabular-nums">
+              {weeklyHours.total}h
+            </strong>
+          </span>
+          <div className="flex items-center gap-1.5 font-mono text-[10px]">
+            <span>Rest</span>
+            {["#121417", "#0D3B55", "#006CA6", "#00A8FF", "#00E676"].map((c) => (
+              <span
+                key={c}
+                className="h-2.5 w-2.5 rounded-[2px] border border-[#22262C]"
+                style={{ backgroundColor: c }}
+              />
+            ))}
+            <span>Peak</span>
+          </div>
+        </div>
+      </div>
+
+      {/* Row 2: Cross-Field Rating Radar + Codeforces Rating & Daily Solved Velocity */}
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
         <div className="whoop-card rounded-2xl p-5 lg:col-span-5">
           <div className="mb-2">
-            <div className="whoop-label">Quant Readiness Radar</div>
+            <div className="whoop-label">Cross-Field Rating Radar</div>
             <h3 className="text-sm font-bold text-white">
-              5-Pillar Roadmap Balance (0–100)
+              Normalized 0–100 Across 5 Quant Axes
             </h3>
           </div>
-          <div className="h-56 w-full">
+          <div className="h-64 w-full">
             <ResponsiveContainer width="100%" height="100%">
               <RadarChart data={radarData}>
                 <PolarGrid stroke="#22262C" />
                 <PolarAngleAxis
                   dataKey="pillar"
-                  tick={{ fill: "#8B949E", fontSize: 11, fontWeight: 600 }}
+                  tick={{ fill: "#8B949E", fontSize: 10, fontWeight: 600 }}
                 />
                 <PolarRadiusAxis
                   angle={90}
@@ -248,10 +331,10 @@ export function AnalyticsView({
                   axisLine={false}
                 />
                 <Radar
-                  name="Readiness"
+                  name="Rating"
                   dataKey="value"
-                  stroke="#00A8FF"
-                  fill="#00A8FF"
+                  stroke="#00E676"
+                  fill="#00E676"
                   fillOpacity={0.22}
                   strokeWidth={2}
                 />
@@ -267,106 +350,44 @@ export function AnalyticsView({
             </ResponsiveContainer>
           </div>
         </div>
-      </div>
 
-      {/* Row 2: Dual-Axis Strain vs Recovery Chart */}
-      <div className="whoop-card rounded-2xl p-5">
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <div className="whoop-label text-[#00A8FF]">WHOOP Telemetry</div>
-            <h2 className="mt-0.5 text-base font-bold text-white">
-              Strain (0–21) vs. Recovery (0–100%)
-            </h2>
-          </div>
-          <div className="flex items-center gap-4 text-xs font-semibold">
-            <span className="flex items-center gap-1.5 text-[#00A8FF]">
-              <span className="h-2.5 w-2.5 rounded-sm bg-[#00A8FF]" />
-              Day Strain
-            </span>
-            <span className="flex items-center gap-1.5 text-[#00E676]">
-              <span className="h-2.5 w-2.5 rounded-full bg-[#00E676]" />
-              Recovery %
-            </span>
-          </div>
-        </div>
-
-        <div className="h-72 w-full">
-          <ResponsiveContainer width="100%" height="100%">
-            <ComposedChart data={chartData}>
-              <CartesianGrid stroke="#22262C" vertical={false} />
-              <XAxis dataKey="date" stroke="#8B949E" fontSize={11} tickLine={false} />
-              <YAxis
-                yAxisId="left"
-                domain={[0, 100]}
-                stroke="#00E676"
-                fontSize={11}
-                tickLine={false}
-              />
-              <YAxis
-                yAxisId="right"
-                orientation="right"
-                domain={[0, 21]}
-                stroke="#00A8FF"
-                fontSize={11}
-                tickLine={false}
-              />
-              <Tooltip
-                contentStyle={{
-                  backgroundColor: "#121417",
-                  border: "1px solid #22262C",
-                  borderRadius: "10px",
-                  fontSize: "12px",
-                }}
-              />
-              <Bar
-                yAxisId="right"
-                dataKey="strain"
-                name="Strain (0–21)"
-                fill="#00A8FF"
-                radius={[6, 6, 0, 0]}
-                barSize={24}
-                fillOpacity={0.85}
-              />
-              <Line
-                yAxisId="left"
-                type="monotone"
-                dataKey="recovery"
-                name="Recovery %"
-                stroke="#00E676"
-                strokeWidth={2.5}
-                dot={{ r: 4, fill: "#00E676", strokeWidth: 0 }}
-              />
-            </ComposedChart>
-          </ResponsiveContainer>
-        </div>
-      </div>
-
-      {/* Row 3: Weekly Budget Adherence + Zetamac Progression */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <div className="whoop-card rounded-2xl p-5">
-          <div className="mb-3 flex items-center justify-between">
+        <div className="whoop-card rounded-2xl p-5 lg:col-span-7">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <div>
-              <div className="whoop-label">7-Day Time Budget</div>
+              <div className="whoop-label text-[#00A8FF]">CP Velocity</div>
               <h3 className="text-sm font-bold text-white">
-                Actual Hours vs {modeCfg.shortLabel} Target ({modeCfg.weeklyHoursTarget}h/wk)
+                Codeforces Rating & Daily Solved Velocity
               </h3>
             </div>
-            <span className="font-mono text-sm font-bold text-[#00A8FF] tabular-nums">
-              {weeklyHours.total}h
-            </span>
+            <div className="flex items-center gap-4 text-xs font-semibold">
+              <span className="flex items-center gap-1.5 text-[#00A8FF]">
+                <span className="h-2.5 w-2.5 rounded-sm bg-[#00A8FF]" />
+                Daily Solved
+              </span>
+              <span className="flex items-center gap-1.5 text-[#FFD60A]">
+                <span className="h-2.5 w-2.5 rounded-full bg-[#FFD60A]" />
+                CF Rating
+              </span>
+            </div>
           </div>
 
-          <div className="h-60 w-full">
+          <div className="h-64 w-full">
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={budgetData} layout="vertical" margin={{ left: 10 }}>
-                <CartesianGrid stroke="#22262C" horizontal={false} />
-                <XAxis type="number" stroke="#8B949E" fontSize={11} />
+              <ComposedChart data={cfVelocityData}>
+                <CartesianGrid stroke="#22262C" vertical={false} />
+                <XAxis dataKey="date" stroke="#8B949E" fontSize={11} />
                 <YAxis
-                  type="category"
-                  dataKey="pillar"
-                  stroke="#D0D7DE"
+                  yAxisId="left"
+                  domain={[1000, 1800]}
+                  stroke="#FFD60A"
                   fontSize={11}
-                  width={95}
+                />
+                <YAxis
+                  yAxisId="right"
+                  orientation="right"
+                  domain={[0, 10]}
+                  stroke="#00A8FF"
+                  fontSize={11}
                 />
                 <Tooltip
                   contentStyle={{
@@ -377,24 +398,30 @@ export function AnalyticsView({
                   }}
                 />
                 <Bar
-                  dataKey="actual"
-                  name="Actual (7d hrs)"
+                  yAxisId="right"
+                  dataKey="solvedDaily"
+                  name="Solved Daily"
                   fill="#00A8FF"
-                  radius={[0, 6, 6, 0]}
-                  barSize={14}
+                  radius={[5, 5, 0, 0]}
+                  barSize={20}
                 />
-                <Bar
-                  dataKey="target"
-                  name="Mode Target (hrs)"
-                  fill="#2C323B"
-                  radius={[0, 6, 6, 0]}
-                  barSize={14}
+                <Line
+                  yAxisId="left"
+                  type="monotone"
+                  dataKey="cfRating"
+                  name="CF Rating"
+                  stroke="#FFD60A"
+                  strokeWidth={2.5}
+                  dot={{ r: 3, fill: "#FFD60A" }}
                 />
-              </BarChart>
+              </ComposedChart>
             </ResponsiveContainer>
           </div>
         </div>
+      </div>
 
+      {/* Row 3: Zetamac Progression + Strain vs Recovery + Weekly Budget */}
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <div className="whoop-card rounded-2xl p-5">
           <div className="mb-3 flex items-center justify-between">
             <div className="flex items-center gap-2">
@@ -448,6 +475,130 @@ export function AnalyticsView({
               </ComposedChart>
             </ResponsiveContainer>
           </div>
+        </div>
+
+        <div className="whoop-card rounded-2xl p-5">
+          <div className="mb-3 flex items-center justify-between">
+            <div>
+              <div className="whoop-label">7-Day Time Budget</div>
+              <h3 className="text-sm font-bold text-white">
+                Actual Hours vs {modeCfg.shortLabel} Target ({modeCfg.weeklyHoursTarget}h/wk)
+              </h3>
+            </div>
+            <span className="font-mono text-sm font-bold text-[#00A8FF] tabular-nums">
+              {weeklyHours.total}h
+            </span>
+          </div>
+
+          <div className="h-60 w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={budgetData} layout="vertical" margin={{ left: 10 }}>
+                <CartesianGrid stroke="#22262C" horizontal={false} />
+                <XAxis type="number" stroke="#8B949E" fontSize={11} />
+                <YAxis
+                  type="category"
+                  dataKey="pillar"
+                  stroke="#D0D7DE"
+                  fontSize={11}
+                  width={95}
+                />
+                <Tooltip
+                  contentStyle={{
+                    backgroundColor: "#121417",
+                    border: "1px solid #22262C",
+                    borderRadius: "10px",
+                    fontSize: "12px",
+                  }}
+                />
+                <Bar
+                  dataKey="actual"
+                  name="Actual (7d hrs)"
+                  fill="#00A8FF"
+                  radius={[0, 6, 6, 0]}
+                  barSize={14}
+                />
+                <Bar
+                  dataKey="target"
+                  name="Mode Target (hrs)"
+                  fill="#2C323B"
+                  radius={[0, 6, 6, 0]}
+                  barSize={14}
+                />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
+      </div>
+
+      {/* Strain vs Recovery Dual-Axis Chart */}
+      <div className="whoop-card rounded-2xl p-5">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <div className="whoop-label text-[#00A8FF]">WHOOP Telemetry</div>
+            <h2 className="mt-0.5 text-base font-bold text-white">
+              Strain (0–21) vs. Recovery (0–100%)
+            </h2>
+          </div>
+          <div className="flex items-center gap-4 text-xs font-semibold">
+            <span className="flex items-center gap-1.5 text-[#00A8FF]">
+              <span className="h-2.5 w-2.5 rounded-sm bg-[#00A8FF]" />
+              Day Strain
+            </span>
+            <span className="flex items-center gap-1.5 text-[#00E676]">
+              <span className="h-2.5 w-2.5 rounded-full bg-[#00E676]" />
+              Recovery %
+            </span>
+          </div>
+        </div>
+
+        <div className="h-64 w-full">
+          <ResponsiveContainer width="100%" height="100%">
+            <ComposedChart data={chartData}>
+              <CartesianGrid stroke="#22262C" vertical={false} />
+              <XAxis dataKey="date" stroke="#8B949E" fontSize={11} tickLine={false} />
+              <YAxis
+                yAxisId="left"
+                domain={[0, 100]}
+                stroke="#00E676"
+                fontSize={11}
+                tickLine={false}
+              />
+              <YAxis
+                yAxisId="right"
+                orientation="right"
+                domain={[0, 21]}
+                stroke="#00A8FF"
+                fontSize={11}
+                tickLine={false}
+              />
+              <Tooltip
+                contentStyle={{
+                  backgroundColor: "#121417",
+                  border: "1px solid #22262C",
+                  borderRadius: "10px",
+                  fontSize: "12px",
+                }}
+              />
+              <Bar
+                yAxisId="right"
+                dataKey="strain"
+                name="Strain (0–21)"
+                fill="#00A8FF"
+                radius={[6, 6, 0, 0]}
+                barSize={24}
+                fillOpacity={0.85}
+              />
+              <Line
+                yAxisId="left"
+                type="monotone"
+                dataKey="recovery"
+                name="Recovery %"
+                stroke="#00E676"
+                strokeWidth={2.5}
+                dot={{ r: 4, fill: "#00E676", strokeWidth: 0 }}
+              />
+            </ComposedChart>
+          </ResponsiveContainer>
         </div>
       </div>
 
