@@ -1,5 +1,27 @@
 import { NextResponse } from "next/server";
+import { connection } from "next/server";
 import { getDashboardSnapshot, getDb } from "@/lib/db";
+
+function flag14DayRedoDue(db: ReturnType<typeof getDb>) {
+  const cutoffIso = new Date(Date.now() - 14 * 86_400_000).toISOString();
+  const todayIso = new Date().toISOString().slice(0, 10);
+  db.prepare(`
+    UPDATE mistakes
+    SET status = 'redo_due'
+    WHERE status IN ('pending', 'upsolved')
+      AND (created_at <= ? OR (redo_due_date IS NOT NULL AND redo_due_date <= ?))
+  `).run(cutoffIso, todayIso);
+}
+
+export async function GET() {
+  await connection();
+  const db = getDb();
+  flag14DayRedoDue(db);
+  const mistakes = db
+    .prepare("SELECT * FROM mistakes ORDER BY created_at DESC")
+    .all();
+  return NextResponse.json({ mistakes });
+}
 
 function addDaysIso(days: number): string {
   const dt = new Date(Date.now() + days * 86_400_000);
@@ -10,6 +32,7 @@ export async function POST(request: Request) {
   try {
     const body = (await request.json()) as Record<string, unknown>;
     const db = getDb();
+    flag14DayRedoDue(db);
 
     const problem_title = String(body.problem_title ?? "").trim();
     if (!problem_title) {
@@ -55,6 +78,7 @@ export async function PATCH(request: Request) {
     }
 
     const db = getDb();
+    flag14DayRedoDue(db);
     const status = typeof body.status === "string" ? body.status : undefined;
     const fix_note = typeof body.fix_note === "string" ? body.fix_note : undefined;
     const upsolvedAt =
@@ -95,6 +119,7 @@ export async function DELETE(request: Request) {
       return NextResponse.json({ error: "id is required" }, { status: 400 });
     }
     const db = getDb();
+    flag14DayRedoDue(db);
     db.prepare("DELETE FROM mistakes WHERE id = ?").run(id);
     return NextResponse.json(getDashboardSnapshot());
   } catch (err) {
