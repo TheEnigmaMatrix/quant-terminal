@@ -9,9 +9,9 @@ import {
   LayoutDashboard,
   PlusCircle,
   ShieldAlert,
+  SlidersHorizontal,
   Volume2,
   VolumeX,
-  Zap,
 } from "lucide-react";
 import { soundManager } from "@/lib/sounds";
 
@@ -32,56 +32,43 @@ const DOCK_ITEMS: Array<{
 interface TopDockProps {
   activeTab: DockTab;
   onSelectTab: (tab: DockTab) => void;
-  recovery: number;
-  recoveryColor: string;
-  strain: number;
   overdueUpsolvesCount: number;
   examActive: boolean;
   onToggleExamMode: () => void;
   muted: boolean;
   onToggleMute: () => void;
-  onOpenZetamac: () => void;
+  onOpenRecalibrate: () => void;
   onOpenLogDay: () => void;
 }
 
 export function TopDock({
   activeTab,
   onSelectTab,
-  recovery,
-  recoveryColor,
-  strain,
   overdueUpsolvesCount,
   examActive,
   onToggleExamMode,
   muted,
   onToggleMute,
-  onOpenZetamac,
+  onOpenRecalibrate,
   onOpenLogDay,
 }: TopDockProps) {
   return (
-    <header className="sticky top-0 z-40 px-3 pt-3 sm:px-6">
-      <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#22262C] bg-[#121417]/95 px-3 py-2 shadow-2xl backdrop-blur-md">
-        {/* Brand + Live Telemetry */}
-        <div className="flex items-center gap-2.5 pl-1">
+    <header className="sticky top-0 z-40 px-4 pt-4 sm:px-6">
+      <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#22262C] bg-[#121417]/95 px-4 py-2.5 shadow-2xl backdrop-blur-md">
+        {/* Brand Mark */}
+        <div className="flex items-center gap-2.5">
           <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-white font-mono text-xs font-black tracking-tighter text-[#08090A]">
             QT
           </div>
-          <div className="hidden sm:block">
-            <div className="text-xs font-extrabold tracking-wider text-white uppercase">
-              Quant Lab
-            </div>
-            <div className="flex items-center gap-1.5 font-mono text-[10px] font-bold tabular-nums">
-              <span style={{ color: recoveryColor }}>{recovery}% REC</span>
-              <span className="text-[#8B949E]">•</span>
-              <span className="text-[#00A8FF]">{strain.toFixed(1)} STRAIN</span>
-            </div>
-          </div>
+          <span className="hidden text-xs font-extrabold tracking-wider text-white uppercase sm:inline">
+            Quant Lab
+          </span>
         </div>
 
         {/* Centered Pill Navbar with Framer Motion layoutId */}
         <nav
           aria-label="Primary Navigation"
-          className="order-3 flex w-full items-center justify-center gap-1 overflow-x-auto rounded-xl border border-[#22262C] bg-[#08090A] p-1 lg:order-2 lg:w-auto"
+          className="order-3 flex w-full items-center justify-center gap-1 overflow-x-auto rounded-xl bg-[#08090A] p-1 lg:order-2 lg:w-auto"
         >
           {DOCK_ITEMS.map((item) => {
             const Icon = item.icon;
@@ -119,35 +106,22 @@ export function TopDock({
           })}
         </nav>
 
-        {/* Right Side Controls: Exam-Week Mode Switch + Mute/Unmute + Log Day */}
+        {/* Right Side Controls: Exam Mode, Mute, Recalibrate, Log Day */}
         <div className="order-2 flex items-center gap-2 lg:order-3">
           <button
             type="button"
             role="switch"
             aria-checked={examActive}
             onClick={onToggleExamMode}
-            title="Toggle Exam-Week Maintenance Mode (1 Zetamac + 1 Prob + 1 CP/day; pauses projects)"
-            className={`inline-flex items-center gap-2 rounded-xl border px-2.5 py-1.5 text-[11px] font-bold transition ${
+            title="Toggle Exam-Week Maintenance Mode"
+            className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-[11px] font-bold transition ${
               examActive
                 ? "border-[#FFD60A] bg-[#FFD60A]/15 text-[#FFD60A]"
                 : "border-[#22262C] bg-[#08090A] text-[#8B949E] hover:text-white"
             }`}
           >
             <ShieldAlert className="h-3.5 w-3.5" />
-            <span className="hidden md:inline">Exam-Week</span>
-            <span
-              className={`inline-flex h-4 w-7 items-center rounded-full p-0.5 transition-colors ${
-                examActive ? "bg-[#FFD60A]" : "bg-[#22262C]"
-              }`}
-            >
-              <motion.span
-                layout
-                transition={{ type: "spring", stiffness: 450, damping: 28 }}
-                className={`h-3 w-3 rounded-full bg-[#08090A] ${
-                  examActive ? "ml-auto" : "ml-0"
-                }`}
-              />
-            </span>
+            <span className="hidden md:inline">Exam Mode</span>
           </button>
 
           <button
@@ -166,12 +140,12 @@ export function TopDock({
 
           <button
             type="button"
-            onClick={onOpenZetamac}
-            title="Launch 120s Zetamac Drill"
-            className="hidden h-8 items-center gap-1 rounded-xl border border-[#22262C] bg-[#08090A] px-2.5 font-mono text-[11px] font-bold text-[#00A8FF] transition hover:border-[#00A8FF]/50 sm:inline-flex"
+            onClick={onOpenRecalibrate}
+            aria-label="Recalibrate baseline"
+            title="Recalibrate baseline"
+            className="flex h-8 w-8 items-center justify-center rounded-xl border border-[#22262C] bg-[#08090A] text-[#8B949E] transition hover:border-[#343A43] hover:text-white"
           >
-            <Zap className="h-3.5 w-3.5" />
-            120s
+            <SlidersHorizontal className="h-3.5 w-3.5" />
           </button>
 
           <button

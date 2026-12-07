@@ -13,6 +13,7 @@ import type {
   MistakeStatus,
   QuantSignals,
 } from "@/lib/types";
+import { OnboardingGate } from "./OnboardingGate";
 import { TopDock, type DockTab } from "./TopDock";
 import { AnalyticsView } from "./views/AnalyticsView";
 import { CsesCfView } from "./views/CsesCfView";
@@ -20,7 +21,6 @@ import { MistakeLogView } from "./views/MistakeLogView";
 import { RoadmapGatesView } from "./views/RoadmapGatesView";
 import { TodayView } from "./views/TodayView";
 import { LogDayModal } from "./whoop/LogDayModal";
-import { ZetamacTrainerModal } from "./whoop/ZetamacTrainerModal";
 
 export function QuantTerminalApp({
   initialSnapshot,
@@ -29,9 +29,23 @@ export function QuantTerminalApp({
 }) {
   const [snapshot, setSnapshot] = useState<DashboardSnapshot>(initialSnapshot);
   const [activeTab, setActiveTab] = useState<DockTab>("today");
-  const [zetamacOpen, setZetamacOpen] = useState(false);
   const [logDayOpen, setLogDayOpen] = useState(false);
+  const [recalibrating, setRecalibrating] = useState(false);
   const [muted, setMuted] = useState<boolean>(() => soundManager.isMuted());
+
+  if (!snapshot.onboardingCompleted || recalibrating) {
+    return (
+      <OnboardingGate
+        initialBaseline={snapshot.baseline}
+        isRecalibrating={recalibrating}
+        onCancel={recalibrating ? () => setRecalibrating(false) : undefined}
+        onComplete={(updated) => {
+          setSnapshot(updated);
+          setRecalibrating(false);
+        }}
+      />
+    );
+  }
 
   const toggleMute = () => {
     const nextMuted = soundManager.toggleMute();
@@ -86,15 +100,6 @@ export function QuantTerminalApp({
         body: JSON.stringify({ exam_week_mode: nextExam ? "1" : "0" }),
       }),
     ]);
-  };
-
-  const handleSaveZetamac = async (payload: {
-    score: number;
-    correct_count: number;
-    accuracy: number;
-    duration_sec: number;
-  }) => {
-    await mutate("/api/zetamac", "POST", payload);
   };
 
   const handleUpdateSignals = async (patch: Partial<QuantSignals>) => {
@@ -192,36 +197,26 @@ export function QuantTerminalApp({
     await mutate(`/api/applications?id=${id}`, "DELETE");
   };
 
-  const { today, todayMetrics, history, signals, overdueUpsolvesCount } = snapshot;
+  const { today, history, overdueUpsolvesCount } = snapshot;
   const examActive = today.exam_week === 1;
-  const recoveryColor =
-    todayMetrics.recoveryZone === "green"
-      ? "#00E676"
-      : todayMetrics.recoveryZone === "yellow"
-        ? "#FFD60A"
-        : "#FF3B30";
-
   const yesterdayStrain =
-    history.length >= 2 ? history[history.length - 2].metrics.strain : 12.0;
+    history.length >= 2 ? history[history.length - 2].metrics.strain : 0;
 
   return (
     <div className="min-h-screen bg-[#08090A] text-[#F4F7FA]">
       <TopDock
         activeTab={activeTab}
         onSelectTab={setActiveTab}
-        recovery={todayMetrics.recovery}
-        recoveryColor={recoveryColor}
-        strain={todayMetrics.strain}
         overdueUpsolvesCount={overdueUpsolvesCount}
         examActive={examActive}
         onToggleExamMode={handleToggleExamMode}
         muted={muted}
         onToggleMute={toggleMute}
-        onOpenZetamac={() => setZetamacOpen(true)}
+        onOpenRecalibrate={() => setRecalibrating(true)}
         onOpenLogDay={() => setLogDayOpen(true)}
       />
 
-      <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
+      <main className="mx-auto max-w-5xl px-6 py-8">
         <AnimatePresence mode="wait">
           <motion.div
             key={activeTab}
@@ -231,13 +226,7 @@ export function QuantTerminalApp({
             transition={{ duration: 0.18 }}
           >
             {activeTab === "today" && (
-              <TodayView
-                snapshot={snapshot}
-                onUpdateDailyLog={handleUpdateDailyLog}
-                onOpenZetamac={() => setZetamacOpen(true)}
-                onOpenLogDay={() => setLogDayOpen(true)}
-                onNavigate={setActiveTab}
-              />
+              <TodayView snapshot={snapshot} onNavigate={setActiveTab} />
             )}
             {activeTab === "analytics" && (
               <AnalyticsView
@@ -270,13 +259,6 @@ export function QuantTerminalApp({
           </motion.div>
         </AnimatePresence>
       </main>
-
-      <ZetamacTrainerModal
-        open={zetamacOpen}
-        onClose={() => setZetamacOpen(false)}
-        bestEver={signals.zetamac_best_ever}
-        onSaveSession={handleSaveZetamac}
-      />
 
       <LogDayModal
         key={today.date + today.updated_at}

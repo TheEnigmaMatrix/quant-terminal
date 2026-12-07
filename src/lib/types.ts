@@ -206,7 +206,23 @@ export interface ZetamacSession {
   mode: string;
 }
 
+export interface UserBaseline {
+  id: number;
+  cf_handle: string;
+  cf_rating: number;
+  cf_solved_count: number;
+  zetamac_best: number;
+  green_book_solved: number;
+  cses_solved: number;
+  ml_hours: number;
+  theory_hours: number;
+  current_phase: string;
+  updated_at: string;
+}
+
 export interface DashboardSnapshot {
+  onboardingCompleted: boolean;
+  baseline: UserBaseline | null;
   today: DailyLog;
   todayMetrics: ComputedDayMetrics;
   history: Array<{

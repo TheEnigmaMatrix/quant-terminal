@@ -12,6 +12,7 @@ import type {
   MistakeEntry,
   QuantSignals,
   ZetamacSession,
+  UserBaseline,
 } from "./types";
 
 declare global {
@@ -40,7 +41,7 @@ export function getDb(): Database.Database {
     fs.mkdirSync(dataDir, { recursive: true });
   }
 
-  const dbPath = path.join(dataDir, "quant-terminal.db");
+  const dbPath = path.join(dataDir, "quant.db");
   const db = new Database(dbPath);
   db.pragma("journal_mode = WAL");
   db.pragma("foreign_keys = ON");
@@ -90,9 +91,9 @@ function seedCpDrillsIfEmpty(db: Database.Database) {
       tier: "Pre-Cal (Days 1–12)",
       title: "CSES Introductory + Sorting & Searching",
       target_count: 15,
-      completed_count: 15,
-      completed: 1,
-      notes: "Completed 15 core problems with fast_io & int64 template.",
+      completed_count: 0,
+      completed: 0,
+      notes: "15 core problems with fast_io & int64 template.",
     },
     {
       id: "cses-dp",
@@ -100,7 +101,7 @@ function seedCpDrillsIfEmpty(db: Database.Database) {
       tier: "Months 2–3",
       title: "CSES Dynamic Programming",
       target_count: 19,
-      completed_count: 3,
+      completed_count: 0,
       completed: 0,
       notes: "Dice Combinations -> Grid Paths -> Edit Distance.",
     },
@@ -130,7 +131,7 @@ function seedCpDrillsIfEmpty(db: Database.Database) {
       tier: "Pre-Cal (Days 1–12)",
       title: "TLE CP-31 Sheet (1100–1300 Rating)",
       target_count: 25,
-      completed_count: 17,
+      completed_count: 0,
       completed: 0,
       notes: "Optimize for Accepted on first submission; 0 overflow bugs.",
     },
@@ -160,7 +161,7 @@ function seedCpDrillsIfEmpty(db: Database.Database) {
       tier: "Pre-Cal + Month 1",
       title: "CPH Ch. 1–6 (STL, Sorting, Binary Search, Greedy)",
       target_count: 6,
-      completed_count: 4,
+      completed_count: 0,
       completed: 0,
       notes: "20-min targeted chapter skim -> immediate coding.",
     },
@@ -190,7 +191,7 @@ function seedCpDrillsIfEmpty(db: Database.Database) {
       tier: "Weekly Saturday",
       title: "AtCoder ABC Tasks D, E, F (Quant OA Mirror)",
       target_count: 15,
-      completed_count: 1,
+      completed_count: 0,
       completed: 0,
       notes: "Mandatory Saturday contest + 24h Mistake Log upsolve.",
     },
@@ -200,9 +201,9 @@ function seedCpDrillsIfEmpty(db: Database.Database) {
       tier: "Litmus Test (Dec 12–15)",
       title: "Virtual Contest #1 (Strict 2h Div.2/3)",
       target_count: 1,
-      completed_count: 1,
-      completed: 1,
-      notes: "Solved A & B cleanly; upsolved C (int64 overflow).",
+      completed_count: 0,
+      completed: 0,
+      notes: "Strict 2-hour exam conditions; target ~1350+ perf.",
     },
     {
       id: "virtual-2",
@@ -241,9 +242,14 @@ function seedExtensionsIfEmpty(db: Database.Database) {
     const insertSetting = db.prepare(
       "INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)"
     );
+    insertSetting.run("onboarding_completed", "0");
     insertSetting.run("cf_handle", "enigmadreamer");
     insertSetting.run("exam_week_mode", "0");
     insertSetting.run("buffer_interval_days", "8");
+  } else {
+    db.prepare(
+      "INSERT OR IGNORE INTO settings (key, value) VALUES ('onboarding_completed', '0')"
+    ).run();
   }
 
   // Load roadmap_seed.json if present
@@ -280,22 +286,13 @@ function seedExtensionsIfEmpty(db: Database.Database) {
       },
     ];
     const insertCses = db.prepare(
-      "INSERT INTO cses_problems (section, title, completed, completed_at) VALUES (?, ?, ?, ?)"
+      "INSERT INTO cses_problems (section, title, completed, completed_at) VALUES (?, ?, 0, NULL)"
     );
-    const nowIso = new Date().toISOString();
     const tx = db.transaction(() => {
       for (const sec of sections) {
-        sec.problems.forEach((title, idx) => {
-          const preDone =
-            sec.section === "Introductory Problems" ||
-            (sec.section === "Sorting and Searching" && idx < 4);
-          insertCses.run(
-            sec.section,
-            title,
-            preDone ? 1 : 0,
-            preDone ? nowIso : null
-          );
-        });
+        for (const title of sec.problems) {
+          insertCses.run(sec.section, title);
+        }
       }
     });
     tx();
@@ -490,236 +487,34 @@ function initSchema(db: Database.Database) {
       recent_submissions_json TEXT NOT NULL DEFAULT '[]',
       fetched_at TEXT NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS user_baseline (
+      id INTEGER PRIMARY KEY CHECK (id = 1),
+      cf_handle TEXT NOT NULL DEFAULT 'enigmadreamer',
+      cf_rating INTEGER NOT NULL DEFAULT 0,
+      cf_solved_count INTEGER NOT NULL DEFAULT 0,
+      zetamac_best INTEGER NOT NULL DEFAULT 0,
+      green_book_solved INTEGER NOT NULL DEFAULT 0,
+      cses_solved INTEGER NOT NULL DEFAULT 0,
+      ml_hours REAL NOT NULL DEFAULT 0,
+      theory_hours REAL NOT NULL DEFAULT 0,
+      current_phase TEXT NOT NULL DEFAULT 'Phase 1: Launchpad & Admin',
+      updated_at TEXT NOT NULL
+    );
   `);
 }
 
 function seedIfEmpty(db: Database.Database) {
-  const rowCount = db
-    .prepare("SELECT COUNT(*) as cnt FROM daily_logs")
+  const sigCount = db
+    .prepare("SELECT COUNT(*) as cnt FROM quant_signals")
     .get() as { cnt: number };
 
-  if (rowCount.cnt > 0) return;
+  if (sigCount.cnt > 0) return;
 
-  const today = getLocalTodayIso();
   const nowIso = new Date().toISOString();
 
   const tx = db.transaction(() => {
-    // Seed 8 days of Phase 1 Launchpad telemetry ending today
-    const seedDays: Array<Partial<DailyLog> & { offset: number }> = [
-      {
-        offset: -7,
-        operating_mode: "normal_term",
-        zetamac_rounds: 3,
-        zetamac_best: 38,
-        mental_math_mins: 5,
-        green_book_ch124: 2,
-        green_book_ch567: 1,
-        cp_cses_solved: 3,
-        cp_31_solved: 2,
-        cp_cf_rating: 1200,
-        upsolves_done: 1,
-        project_hours: 0.5,
-        review_mins: 20,
-        sleep_hours: 7.5,
-        focus_quality: 4,
-        stress_level: 2,
-        journal_notes:
-          "Day 1 Launchpad: Built 25-line C++ template with fast_io & modular arithmetic. Baseline Zetamac 38.",
-      },
-      {
-        offset: -6,
-        operating_mode: "normal_term",
-        zetamac_rounds: 3,
-        zetamac_best: 40,
-        mental_math_mins: 5,
-        green_book_ch124: 2,
-        green_book_ch567: 2,
-        cp_cses_solved: 4,
-        cp_31_solved: 2,
-        cp_cf_rating: 1200,
-        upsolves_done: 1,
-        project_hours: 0.5,
-        review_mins: 15,
-        sleep_hours: 7.8,
-        focus_quality: 4,
-        stress_level: 2,
-        journal_notes:
-          "Emailed IITJ Training Cell regarding Summer 2027 remote internship rules. Knocked out CSES Introductory.",
-      },
-      {
-        offset: -5,
-        operating_mode: "normal_term",
-        zetamac_rounds: 3,
-        zetamac_best: 41,
-        mental_math_mins: 5,
-        green_book_ch124: 2,
-        green_book_ch567: 2,
-        cp_cses_solved: 3,
-        cp_31_solved: 3,
-        cp_cf_rating: 1200,
-        upsolves_done: 2,
-        project_hours: 0.6,
-        review_mins: 20,
-        sleep_hours: 7.2,
-        focus_quality: 4,
-        stress_level: 3,
-        journal_notes:
-          "Started CS229 Lec 2 & derived Matrix OLS projection geometry P = X(X^T X)^-1 X^T on blank paper.",
-      },
-      {
-        offset: -4,
-        operating_mode: "normal_term",
-        zetamac_rounds: 2,
-        zetamac_best: 42,
-        mental_math_mins: 5,
-        green_book_ch124: 1,
-        green_book_ch567: 1,
-        cp_cses_solved: 2,
-        cp_31_solved: 3,
-        cp_cf_rating: 1200,
-        upsolves_done: 1,
-        project_hours: 0.5,
-        review_mins: 15,
-        sleep_hours: 6.4,
-        focus_quality: 3,
-        stress_level: 3,
-        journal_notes:
-          "Quiz week pressure — kept daily Zetamac & Green Book alive without sacrificing coursework.",
-      },
-      {
-        offset: -3,
-        operating_mode: "normal_term",
-        zetamac_rounds: 3,
-        zetamac_best: 44,
-        mental_math_mins: 6,
-        green_book_ch124: 2,
-        green_book_ch567: 2,
-        cp_cses_solved: 3,
-        cp_31_solved: 4,
-        cp_cf_rating: 1200,
-        upsolves_done: 2,
-        project_hours: 0.8,
-        review_mins: 25,
-        sleep_hours: 8.1,
-        focus_quality: 5,
-        stress_level: 2,
-        journal_notes:
-          "High recovery day: proved Ridge vs Lasso collinearity & Bayes Mean/Median estimators from scratch.",
-      },
-      {
-        offset: -2,
-        operating_mode: "normal_term",
-        zetamac_rounds: 3,
-        zetamac_best: 45,
-        mental_math_mins: 6,
-        green_book_ch124: 2,
-        green_book_ch567: 2,
-        cp_cses_solved: 0,
-        cp_31_solved: 5,
-        cp_cf_rating: 1200,
-        virtual_contests: 1,
-        upsolves_done: 1,
-        project_hours: 0.7,
-        review_mins: 30,
-        sleep_hours: 7.4,
-        focus_quality: 4,
-        stress_level: 2,
-        journal_notes:
-          "Virtual Contest #1 (Div. 2): Solved A & B cleanly, missed C on 32-bit overflow edge case. Logged to Mistake Log.",
-      },
-      {
-        offset: -1,
-        operating_mode: "normal_term",
-        zetamac_rounds: 3,
-        zetamac_best: 46,
-        mental_math_mins: 5,
-        green_book_ch124: 2,
-        green_book_ch567: 2,
-        cp_cses_solved: 0,
-        cp_31_solved: 4,
-        cp_cf_rating: 1200,
-        upsolves_done: 2,
-        project_hours: 1.0,
-        review_mins: 35,
-        sleep_hours: 7.9,
-        focus_quality: 5,
-        stress_level: 2,
-        journal_notes:
-          "Sunday audit + MIT 18.642 Lecture 1 (Pts II & III). Upsolved Virtual #1 C cleanly.",
-      },
-      {
-        offset: 0,
-        operating_mode: "normal_term",
-        zetamac_rounds: 2,
-        zetamac_best: 46,
-        mental_math_mins: 5,
-        green_book_ch124: 2,
-        green_book_ch567: 1,
-        cp_cses_solved: 0,
-        cp_31_solved: 2,
-        cp_cf_rating: 1200,
-        upsolves_done: 1,
-        project_hours: 0.5,
-        review_mins: 15,
-        sleep_hours: 7.8,
-        focus_quality: 4,
-        stress_level: 2,
-        journal_notes:
-          "Morning Launchpad check-in: 30/40 pre-calibration CP drill complete. Preparing Virtual Contest #2.",
-      },
-    ];
-
-    const insertLog = db.prepare(`
-      INSERT INTO daily_logs (
-        date, operating_mode, zetamac_rounds, zetamac_best, mental_math_mins,
-        green_book_ch124, green_book_ch567, other_prob_problems,
-        cp_cses_solved, cp_31_solved, cp_atcoder_solved, cp_cf_rating,
-        virtual_contests, live_contests, upsolves_done,
-        project_hours, applications_sent, review_mins,
-        sleep_hours, focus_quality, stress_level, exam_week, cgpa_protected,
-        journal_notes, updated_at
-      ) VALUES (
-        @date, @operating_mode, @zetamac_rounds, @zetamac_best, @mental_math_mins,
-        @green_book_ch124, @green_book_ch567, @other_prob_problems,
-        @cp_cses_solved, @cp_31_solved, @cp_atcoder_solved, @cp_cf_rating,
-        @virtual_contests, @live_contests, @upsolves_done,
-        @project_hours, @applications_sent, @review_mins,
-        @sleep_hours, @focus_quality, @stress_level, @exam_week, @cgpa_protected,
-        @journal_notes, @updated_at
-      )
-    `);
-
-    for (const d of seedDays) {
-      insertLog.run({
-        date: shiftDateIso(today, d.offset),
-        operating_mode: d.operating_mode ?? "normal_term",
-        zetamac_rounds: d.zetamac_rounds ?? 0,
-        zetamac_best: d.zetamac_best ?? 0,
-        mental_math_mins: d.mental_math_mins ?? 0,
-        green_book_ch124: d.green_book_ch124 ?? 0,
-        green_book_ch567: d.green_book_ch567 ?? 0,
-        other_prob_problems: d.other_prob_problems ?? 0,
-        cp_cses_solved: d.cp_cses_solved ?? 0,
-        cp_31_solved: d.cp_31_solved ?? 0,
-        cp_atcoder_solved: d.cp_atcoder_solved ?? 0,
-        cp_cf_rating: d.cp_cf_rating ?? 1200,
-        virtual_contests: d.virtual_contests ?? 0,
-        live_contests: d.live_contests ?? 0,
-        upsolves_done: d.upsolves_done ?? 0,
-        project_hours: d.project_hours ?? 0,
-        applications_sent: d.applications_sent ?? 0,
-        review_mins: d.review_mins ?? 0,
-        sleep_hours: d.sleep_hours ?? 7.5,
-        focus_quality: d.focus_quality ?? 4,
-        stress_level: d.stress_level ?? 2,
-        exam_week: d.exam_week ?? 0,
-        cgpa_protected: d.cgpa_protected ?? 1,
-        journal_notes: d.journal_notes ?? "",
-        updated_at: nowIso,
-      });
-    }
-
-    // Seed Quant Signals
+    // Zero fake history: no pre-seeded daily_logs, zetamac_sessions, or mistakes.
     db.prepare(`
       INSERT INTO quant_signals (
         id, current_cf_rating, target_cf_rating, virtual_contests_cleared,
@@ -727,76 +522,14 @@ function seedIfEmpty(db: Database.Database) {
         imc_prosperity_rank, kaggle_medal_status, cgpa, mocks_completed,
         backtester_status, timeseries_status, options_pricer_status, updated_at
       ) VALUES (
-        1, 1200, 1650, 1,
-        38, 46, 0, 'Pre-Registration (Dec 16)',
+        1, 0, 1650, 0,
+        0, 0, 0, 'Not Started',
         'Upcoming (Mar 2027)', 'Planned (Spring 2027)', 9.79, 0,
-        'Spec & Anti-Leakage Design', 'Planned (Phase 2)', 'Planned (July 2027)', @updated_at
+        'Planned (Phase 2)', 'Planned (Phase 2)', 'Planned (July 2027)', @updated_at
       )
     `).run({ updated_at: nowIso });
 
-    // Seed Zetamac Sessions
-    const insertZet = db.prepare(`
-      INSERT INTO zetamac_sessions (played_at, score, correct_count, accuracy, duration_sec, mode)
-      VALUES (@played_at, @score, @correct_count, @accuracy, 120, 'default_120s')
-    `);
-    [38, 40, 41, 42, 44, 45, 46].forEach((score, idx) => {
-      insertZet.run({
-        played_at: `${shiftDateIso(today, idx - 7)}T08:30:00.000Z`,
-        score,
-        correct_count: score,
-        accuracy: 93 + (idx % 5),
-      });
-    });
-
-    // Seed Mistake Log
-    const insertMistake = db.prepare(`
-      INSERT INTO mistakes (
-        created_at, problem_title, source, category, root_cause, pattern, fix_note, status, upsolved_at, redo_due_date
-      ) VALUES (
-        @created_at, @problem_title, @source, @category, @root_cause, @pattern, @fix_note, @status, @upsolved_at, @redo_due_date
-      )
-    `);
-
-    insertMistake.run({
-      created_at: `${shiftDateIso(today, -2)}T18:10:00.000Z`,
-      problem_title: "Codeforces Div.2 C — Prefix Product Overflow",
-      source: "Virtual Contest #1",
-      category: "CP",
-      root_cause: "Used 32-bit int accumulator before casting to long long in loop",
-      pattern: "Always default #define int long long in C++ template & test n=2e5 max constraints",
-      fix_note: "Re-coded in 7 mins using int64 + modular helper; passed all system tests.",
-      status: "upsolved",
-      upsolved_at: `${shiftDateIso(today, -1)}T10:15:00.000Z`,
-      redo_due_date: shiftDateIso(today, 12),
-    });
-
-    insertMistake.run({
-      created_at: `${shiftDateIso(today, -1)}T09:40:00.000Z`,
-      problem_title: "Green Book Ch.4 #18 — Drunk Passenger Conditioning",
-      source: "Zhou Green Book Ch.4",
-      category: "Probability",
-      root_cause: "Failed to condition on symmetry between seat 1 and seat 100",
-      pattern: "Symmetry invariant + absorbing states before brute-forcing recurrence",
-      fix_note: "Rederive on blank paper in 2-week spaced repetition cycle.",
-      status: "redo_due",
-      upsolved_at: `${shiftDateIso(today, -1)}T11:00:00.000Z`,
-      redo_due_date: shiftDateIso(today, 13),
-    });
-
-    insertMistake.run({
-      created_at: `${today}T07:50:00.000Z`,
-      problem_title: "CP-31 (1300) — Binary Search on Monotonic Subsegment",
-      source: "TLE Eliminators CP-31",
-      category: "CP",
-      root_cause: "Off-by-one invariant on hi = mid vs hi = mid - 1 when predicate flips",
-      pattern: "Canonical [lo, hi] half-open check helper with invariant comment",
-      fix_note: "Pending 24-hour clean re-implementation without looking at editorial.",
-      status: "pending",
-      upsolved_at: null,
-      redo_due_date: shiftDateIso(today, 14),
-    });
-
-    // Seed Hard Gates (Section 09)
+    // Seed Hard Gates (Section 09) cleanly in upcoming state
     const insertGate = db.prepare(`
       INSERT INTO hard_gates (id, gate_date, title, mandatory_criteria, fall_behind_action, status, notes)
       VALUES (@id, @gate_date, @title, @mandatory_criteria, @fall_behind_action, @status, @notes)
@@ -810,8 +543,8 @@ function seedIfEmpty(db: Database.Database) {
           "IIT Jodhpur internship rules confirmed in writing; accounts, Mistake Log & tracker live.",
         fall_behind_action:
           "Follow up in person with the training cell; do not begin cold outreach until eligibility rules are verified.",
-        status: "on_track",
-        notes: "Email sent to Training Cell; Mistake Log & Tracker active in Quant Terminal.",
+        status: "upcoming",
+        notes: "",
       },
       {
         id: "gate-dec-15",
@@ -821,8 +554,8 @@ function seedIfEmpty(db: Database.Database) {
           "40-problem CP drill + 3 virtual contests (~1350+); 4 CS229 proofs mastered on blank paper.",
         fall_behind_action:
           "Do not play live rated CF yet—complete 15 more CP-31 (1200–1300) problems and 2 more virtuals before calibrating.",
-        status: "on_track",
-        notes: "30/40 CP problems done; 1/3 virtuals cleared; 3/4 CS229 proofs derived.",
+        status: "upcoming",
+        notes: "",
       },
       {
         id: "gate-jan-15",
@@ -913,8 +646,8 @@ function seedIfEmpty(db: Database.Database) {
         phase_group: "phase_1_2",
         title: "Accounts live; Mistake Log, Application Tracker, and baseline Zetamac recorded",
         subtitle: "GitHub, LinkedIn, Codeforces (unrated), CSES, AtCoder, Kaggle, WorldQuant",
-        completed: 1,
-        completed_at: nowIso,
+        completed: 0,
+        completed_at: null,
       },
       {
         id: "p12-3",
@@ -1103,24 +836,24 @@ function seedIfEmpty(db: Database.Database) {
         phase_group: "cs229",
         title: "Proof 1: Matrix OLS & Projection Geometry",
         subtitle: "Derive β̂ = (XᵀX)⁻¹XᵀY and prove P = X(XᵀX)⁻¹Xᵀ preserves non-decreasing R²",
-        completed: 1,
-        completed_at: nowIso,
+        completed: 0,
+        completed_at: null,
       },
       {
         id: "cs229-2",
         phase_group: "cs229",
         title: "Proof 2: Ridge vs. Lasso Collinearity",
         subtitle: "Derive β̂_Ridge = (XᵀX + λI)⁻¹XᵀY and prove equal splitting when X₁ = X₂",
-        completed: 1,
-        completed_at: nowIso,
+        completed: 0,
+        completed_at: null,
       },
       {
         id: "cs229-3",
         phase_group: "cs229",
         title: "Proof 3: Optimal Bayes Point Estimators",
         subtitle: "Prove E[(Y−c)²] yields Mean E[Y] and E[|Y−c|] yields Median",
-        completed: 1,
-        completed_at: nowIso,
+        completed: 0,
+        completed_at: null,
       },
       {
         id: "cs229-4",
@@ -1137,8 +870,8 @@ function seedIfEmpty(db: Database.Database) {
         phase_group: "mit_18642",
         title: "Market & Portfolio Mechanics: Lec 1 (Pts II & III), 13, 14, 19",
         subtitle: "Dr. Kempthorne (Fall 2024) — summarize formulas after each lecture",
-        completed: 1,
-        completed_at: nowIso,
+        completed: 0,
+        completed_at: null,
       },
       {
         id: "mit-2",
@@ -1171,8 +904,8 @@ function seedIfEmpty(db: Database.Database) {
         phase_group: "iitj_rules",
         title: "(b) Exact required paperwork checklist obtained",
         subtitle: "Offer letter, completion certificate, report, supervisor feedback",
-        completed: 1,
-        completed_at: nowIso,
+        completed: 0,
+        completed_at: null,
       },
       {
         id: "iitj-c",
@@ -1195,8 +928,8 @@ function seedIfEmpty(db: Database.Database) {
         phase_group: "iitj_rules",
         title: "(e) Minimum weekly hours & report format confirmed",
         subtitle: "Ensure 45+ day duration meets institute credit criteria",
-        completed: 1,
-        completed_at: nowIso,
+        completed: 0,
+        completed_at: null,
       },
       {
         id: "iitj-f",
@@ -1293,7 +1026,7 @@ export function getOrCreateTodayLog(db: Database.Database, todayIso?: string): D
     cp_cses_solved: 0,
     cp_31_solved: 0,
     cp_atcoder_solved: 0,
-    cp_cf_rating: lastLog?.cp_cf_rating ?? 1200,
+    cp_cf_rating: lastLog?.cp_cf_rating ?? 0,
     virtual_contests: 0,
     live_contests: 0,
     upsolves_done: 0,
@@ -1369,6 +1102,16 @@ export function getDashboardSnapshot(): DashboardSnapshot {
     .prepare("SELECT * FROM zetamac_sessions ORDER BY played_at DESC LIMIT 30")
     .all() as ZetamacSession[];
 
+  const onboardingRow = db
+    .prepare("SELECT value FROM settings WHERE key = 'onboarding_completed'")
+    .get() as { value: string } | undefined;
+  const onboardingCompleted = onboardingRow?.value === "1";
+
+  const baseline =
+    (db
+      .prepare("SELECT * FROM user_baseline WHERE id = 1")
+      .get() as UserBaseline | undefined) ?? null;
+
   const nowMs = Date.now();
   const overdueUpsolvesCount = mistakes.filter((m) => {
     if (m.status !== "pending") return false;
@@ -1384,7 +1127,7 @@ export function getDashboardSnapshot(): DashboardSnapshot {
 
   // Compute sequential metrics across history so yesterday's strain feeds today's recovery
   const history: DashboardSnapshot["history"] = [];
-  let prevStrain = 11.5;
+  let prevStrain = 0;
 
   for (let i = 0; i < logs.length; i++) {
     const log = logs[i];
@@ -1399,14 +1142,15 @@ export function getDashboardSnapshot(): DashboardSnapshot {
 
   const todayItem = history.find((h) => h.log.date === todayIso) ?? history[history.length - 1];
 
-  // Streak: consecutive days ending today (or yesterday if today hasn't logged blocks yet) with >= 1 Zetamac & >= 1 Prob/CP
+  // Streak: consecutive days ending today (or yesterday if today hasn't logged blocks yet) with >= 1 Zetamac & >= 1 Prob/CP/ML
   let streakDays = 0;
   for (let i = history.length - 1; i >= 0; i--) {
     const l = history[i].log;
     const active =
       l.zetamac_rounds > 0 ||
       l.green_book_ch124 + l.green_book_ch567 + l.other_prob_problems > 0 ||
-      l.cp_cses_solved + l.cp_31_solved + l.cp_atcoder_solved > 0;
+      l.cp_cses_solved + l.cp_31_solved + l.cp_atcoder_solved > 0 ||
+      l.project_hours > 0;
     if (active) {
       streakDays++;
     } else if (l.date !== todayIso) {
@@ -1435,6 +1179,8 @@ export function getDashboardSnapshot(): DashboardSnapshot {
   weeklyHours.total = Math.round(weeklyHours.total * 10) / 10;
 
   return {
+    onboardingCompleted,
+    baseline,
     today: todayItem.log,
     todayMetrics: todayItem.metrics,
     history,

@@ -108,7 +108,7 @@ export function AnalyticsView({
   snapshot,
   onUpdateSignals,
 }: AnalyticsViewProps) {
-  const { history, signals, today, weeklyHours, zetamacSessions, cpDrills, checklist } =
+  const { history, signals, today, weeklyHours, zetamacSessions, cpDrills, checklist, baseline } =
     snapshot;
   const modeCfg = OPERATING_MODES[today.operating_mode];
 
@@ -168,50 +168,55 @@ export function AnalyticsView({
     date: s.played_at.slice(5, 10),
   }));
 
-  // 5-Axis Cross-Field Rating Radar (0 - 100):
-  // DSA (CF/CSES), Quant Math, Mental Math (Zetamac), ML/Projects, Theory
-  const cpSolvedSum = cpDrills.reduce((acc, c) => acc + c.completed_count, 0);
+  // 5-Axis Cross-Field Rating Radar (0 - 100) computed strictly from real baseline + logged activity
+  const cpSolvedSum =
+    (baseline?.cses_solved ?? 0) +
+    cpDrills.reduce((acc, c) => acc + c.completed_count, 0);
   const cpTargetSum = Math.max(1, cpDrills.reduce((acc, c) => acc + c.target_count, 0));
+  const effCfRating = Math.max(baseline?.cf_rating ?? 0, signals.current_cf_rating);
   const dsaAxis = Math.min(
     100,
     Math.max(
-      15,
+      0,
       Math.round(
-        ((signals.current_cf_rating - 1000) / 650) * 60 +
-          (cpSolvedSum / cpTargetSum) * 40
+        (effCfRating / 1650) * 60 + Math.min(1, cpSolvedSum / cpTargetSum) * 40
       )
     )
   );
-  const probDone = history.reduce(
-    (acc, h) =>
-      acc + h.log.green_book_ch124 + h.log.green_book_ch567 + h.log.other_prob_problems,
-    0
-  );
-  const quantMathAxis = Math.min(100, Math.max(15, Math.round((probDone / 35) * 100)));
-  const mentalMathAxis = Math.min(
-    100,
-    Math.round((signals.zetamac_best_ever / 65) * 100)
-  );
+  const probDone =
+    (baseline?.green_book_solved ?? 0) +
+    history.reduce(
+      (acc, h) =>
+        acc + h.log.green_book_ch124 + h.log.green_book_ch567 + h.log.other_prob_problems,
+      0
+    );
+  const quantMathAxis = Math.min(100, Math.round((probDone / 120) * 100));
+  const zetBest = Math.max(baseline?.zetamac_best ?? 0, signals.zetamac_best_ever);
+  const mentalMathAxis = Math.min(100, Math.round((zetBest / 65) * 100));
+  const totalMlHours =
+    (baseline?.ml_hours ?? 0) +
+    history.reduce((acc, h) => acc + h.log.project_hours, 0);
   const mlProjectsAxis = Math.min(
     100,
-    Math.max(
-      15,
-      Math.round(
-        (signals.worldquant_points / 10000) * 40 +
-          (signals.backtester_status.includes("Deployed") ? 30 : 12) +
-          (signals.timeseries_status.includes("Deployed") ? 30 : 8)
-      )
+    Math.round(
+      Math.min(1, totalMlHours / 40) * 40 +
+        (signals.worldquant_points / 10000) * 30 +
+        (signals.backtester_status.includes("Deployed") ? 15 : 0) +
+        (signals.timeseries_status.includes("Deployed") ? 15 : 0)
     )
   );
   const theoryItems = checklist.filter(
     (c) => c.phase_group === "cs229" || c.phase_group === "mit_18642"
   );
   const theoryDone = theoryItems.filter((c) => c.completed === 1).length;
+  const totalTheoryHours =
+    (baseline?.theory_hours ?? 0) +
+    history.reduce((acc, h) => acc + h.log.review_mins / 60, 0);
   const theoryAxis = Math.min(
     100,
-    Math.max(
-      15,
-      Math.round((theoryDone / Math.max(1, theoryItems.length)) * 100)
+    Math.round(
+      (theoryDone / Math.max(1, theoryItems.length)) * 50 +
+        Math.min(1, totalTheoryHours / 20) * 50
     )
   );
 

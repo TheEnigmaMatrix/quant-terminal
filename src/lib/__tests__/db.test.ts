@@ -17,7 +17,7 @@ describe("SQLite Local-First Persistence", () => {
     fs.rmSync(tempDir, { recursive: true, force: true });
   });
 
-  it("auto-initializes SQLite schema and seeds roadmap telemetry on first run", async () => {
+  it("auto-initializes clean zero-fake-history SQLite schema with onboarding gate", async () => {
     process.chdir(tempDir);
     globalThis.__quantDb = undefined;
 
@@ -37,21 +37,22 @@ describe("SQLite Local-First Persistence", () => {
       }
     ).cnt;
 
+    assert.ok(
+      fs.existsSync(path.join(tempDir, "data", "quant.db")),
+      "Expected data/quant.db to be created automatically"
+    );
+    assert.equal(snap.onboardingCompleted, false);
+    assert.equal(snap.baseline, null);
+    assert.equal(snap.streakDays, 0);
+    assert.equal(snap.todayMetrics.strain, 0);
+    assert.equal(snap.mistakes.length, 0);
+    assert.equal(snap.zetamacSessions.length, 0);
+    assert.equal(snap.signals.current_cf_rating, 0);
     assert.equal(cfHandleRow?.value, "enigmadreamer");
     assert.ok(tasksCount >= 30, "Expected seeded daily + buffer tasks");
     assert.ok(csesCount >= 10, "Expected seeded CSES problems");
-
-    assert.ok(
-      fs.existsSync(path.join(tempDir, "data", "quant-terminal.db")),
-      "Expected data/quant-terminal.db to be created automatically"
-    );
-    assert.ok(snap.history.length >= 8, "Expected >= 8 seeded daily logs");
     assert.equal(snap.gates.length, 8, "Expected all 8 Section 09 Hard Gates");
-    assert.ok(snap.checklist.length >= 25, "Expected full Section 10 + CS229 + MIT + IITJ checklists");
-    assert.ok(snap.cpDrills.length >= 14, "Expected CSES, CP-31, CPH, AtCoder & Virtual drills");
     assert.equal(snap.signals.cgpa, 9.79);
     assert.equal(snap.signals.buffer_days_total, 14);
-    assert.ok(snap.todayMetrics.strain >= 0 && snap.todayMetrics.strain <= 21);
-    assert.ok(snap.todayMetrics.recovery >= 0 && snap.todayMetrics.recovery <= 100);
   });
 });
