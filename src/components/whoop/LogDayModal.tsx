@@ -5,7 +5,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { Check, Moon, ShieldCheck, X } from "lucide-react";
 import { OPERATING_MODES } from "@/lib/roadmap-data";
 import { computeDayMetrics } from "@/lib/whoop-engine";
-import { playUiSound } from "@/lib/sound";
+import { soundManager } from "@/lib/sounds";
 import type { DailyLog, OperatingMode } from "@/lib/types";
 
 interface LogDayModalProps {
@@ -14,7 +14,6 @@ interface LogDayModalProps {
   today: DailyLog;
   overdueUpsolvesCount: number;
   yesterdayStrain: number;
-  muted: boolean;
   onSave: (patch: Partial<DailyLog>) => Promise<void>;
 }
 
@@ -24,7 +23,6 @@ export function LogDayModal({
   today,
   overdueUpsolvesCount,
   yesterdayStrain,
-  muted,
   onSave,
 }: LogDayModalProps) {
   const [draft, setDraft] = useState<DailyLog>(today);
@@ -68,7 +66,7 @@ export function LogDayModal({
         review_mins: draft.review_mins,
         journal_notes: draft.journal_notes,
       });
-      playUiSound("success", muted);
+      soundManager.play("day-logged");
       onClose();
     } finally {
       setSaving(false);

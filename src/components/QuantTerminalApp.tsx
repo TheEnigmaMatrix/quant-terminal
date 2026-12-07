@@ -14,7 +14,7 @@ import {
   VolumeX,
   Zap,
 } from "lucide-react";
-import { playUiSound } from "@/lib/sound";
+import { soundManager } from "@/lib/sounds";
 import type {
   ApplicationChannel,
   ApplicationStatus,
@@ -56,20 +56,12 @@ export function QuantTerminalApp({
   const [activeTab, setActiveTab] = useState<DockTab>("today");
   const [zetamacOpen, setZetamacOpen] = useState(false);
   const [logDayOpen, setLogDayOpen] = useState(false);
-  const [muted, setMuted] = useState<boolean>(() => {
-    if (typeof window === "undefined") return false;
-    return window.localStorage.getItem("qt_muted") === "1";
-  });
+  const [muted, setMuted] = useState<boolean>(() => soundManager.isMuted());
 
   const toggleMute = () => {
-    setMuted((prev) => {
-      const next = !prev;
-      if (typeof window !== "undefined") {
-        window.localStorage.setItem("qt_muted", next ? "1" : "0");
-      }
-      if (!next) playUiSound("toggle", false);
-      return next;
-    });
+    const nextMuted = soundManager.toggleMute();
+    setMuted(nextMuted);
+    if (!nextMuted) soundManager.play("tick");
   };
 
   const mutate = async (url: string, method: string, body?: unknown) => {
@@ -81,20 +73,32 @@ export function QuantTerminalApp({
     if (res.ok) {
       const updated = (await res.json()) as DashboardSnapshot;
       setSnapshot(updated);
+      return updated;
     }
+    return null;
   };
 
   const handleUpdateDailyLog = async (patch: Partial<DailyLog>) => {
-    playUiSound("tick", muted);
-    await mutate("/api/daily-log", "PATCH", {
+    const prevStrain = snapshot.todayMetrics.strain;
+    const targetMin = snapshot.todayMetrics.strainTargetMin;
+    const updated = await mutate("/api/daily-log", "PATCH", {
       date: snapshot.today.date,
       ...patch,
     });
+    if (
+      updated &&
+      prevStrain < targetMin &&
+      updated.todayMetrics.strain >= updated.todayMetrics.strainTargetMin
+    ) {
+      soundManager.play("ring-closed");
+    } else {
+      soundManager.play("tick");
+    }
   };
 
   const handleToggleExamMode = async () => {
     const nextExam = snapshot.today.exam_week === 1 ? 0 : 1;
-    playUiSound("toggle", muted);
+    soundManager.play("tick");
     await mutate("/api/daily-log", "PATCH", {
       date: snapshot.today.date,
       exam_week: nextExam,
@@ -102,15 +106,17 @@ export function QuantTerminalApp({
     });
   };
 
-  const handleSaveZetamac = (payload: {
+  const handleSaveZetamac = async (payload: {
     score: number;
     correct_count: number;
     accuracy: number;
     duration_sec: number;
-  }) => mutate("/api/zetamac", "POST", payload);
+  }) => {
+    await mutate("/api/zetamac", "POST", payload);
+  };
 
   const handleUpdateSignals = async (patch: Partial<QuantSignals>) => {
-    playUiSound("tick", muted);
+    soundManager.play("tick");
     await mutate("/api/roadmap", "PATCH", { type: "signals", signals: patch });
   };
 
@@ -119,40 +125,66 @@ export function QuantTerminalApp({
     completed_count?: number;
     completed?: boolean;
   }) => {
-    playUiSound("tick", muted);
-    await mutate("/api/roadmap", "PATCH", { type: "cp_drill", ...payload });
+    const updated = await mutate("/api/roadmap", "PATCH", {
+      type: "cp_drill",
+      ...payload,
+    });
+    if (payload.completed || updated?.cpDrills.find((d) => d.id === payload.id)?.completed === 1) {
+      soundManager.play("task-complete");
+    } else {
+      soundManager.play("tick");
+    }
   };
 
-  const handleAddMistake = (payload: {
+  const handleAddMistake = async (payload: {
     problem_title: string;
     source: string;
     category: MistakeCategory;
     root_cause: string;
     pattern: string;
     fix_note: string;
-  }) => mutate("/api/mistakes", "POST", payload);
+  }) => {
+    await mutate("/api/mistakes", "POST", payload);
+  };
 
   const handleUpdateMistake = async (payload: {
     id: number;
     status?: MistakeStatus;
     fix_note?: string;
   }) => {
-    playUiSound("success", muted);
+    if (payload.status === "upsolved" || payload.status === "mastered") {
+      soundManager.play("task-complete");
+    } else {
+      soundManager.play("tick");
+    }
     await mutate("/api/mistakes", "PATCH", payload);
   };
 
-  const handleDeleteMistake = (id: number) =>
-    mutate(`/api/mistakes?id=${id}`, "DELETE");
+  const handleDeleteMistake = async (id: number) => {
+    await mutate(`/api/mistakes?id=${id}`, "DELETE");
+  };
 
   const handleToggleChecklist = async (id: string, completed: boolean) => {
-    playUiSound("tick", muted);
+    if (completed) {
+      soundManager.play("task-complete");
+    } else {
+      soundManager.play("tick");
+    }
     await mutate("/api/roadmap", "PATCH", { type: "checklist", id, completed });
   };
 
-  const handleUpdateGate = (id: string, status: GateStatus, notes?: string) =>
-    mutate("/api/roadmap", "PATCH", { type: "gate", id, status, notes });
+  const handleUpdateGate = async (
+    id: string,
+    status: GateStatus,
+    notes?: string
+  ) => {
+    if (status === "passed") {
+      soundManager.play("ring-closed");
+    }
+    await mutate("/api/roadmap", "PATCH", { type: "gate", id, status, notes });
+  };
 
-  const handleAddApplication = (payload: {
+  const handleAddApplication = async (payload: {
     company: string;
     role: string;
     channel: ApplicationChannel;
@@ -160,15 +192,20 @@ export function QuantTerminalApp({
     contact_info: string;
     status: ApplicationStatus;
     notes: string;
-  }) => mutate("/api/applications", "POST", payload);
+  }) => {
+    await mutate("/api/applications", "POST", payload);
+  };
 
-  const handleUpdateApplication = (payload: {
+  const handleUpdateApplication = async (payload: {
     id: number;
     status: ApplicationStatus;
-  }) => mutate("/api/applications", "PATCH", payload);
+  }) => {
+    await mutate("/api/applications", "PATCH", payload);
+  };
 
-  const handleDeleteApplication = (id: number) =>
-    mutate(`/api/applications?id=${id}`, "DELETE");
+  const handleDeleteApplication = async (id: number) => {
+    await mutate(`/api/applications?id=${id}`, "DELETE");
+  };
 
   const { today, todayMetrics, history, signals, overdueUpsolvesCount } = snapshot;
   const examActive = today.exam_week === 1;
@@ -218,7 +255,7 @@ export function QuantTerminalApp({
                   key={item.id}
                   type="button"
                   onClick={() => {
-                    playUiSound("tick", muted);
+                    soundManager.play("tick");
                     setActiveTab(item.id);
                   }}
                   className={`relative flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold whitespace-nowrap transition-colors ${
@@ -355,7 +392,6 @@ export function QuantTerminalApp({
         open={zetamacOpen}
         onClose={() => setZetamacOpen(false)}
         bestEver={signals.zetamac_best_ever}
-        muted={muted}
         onSaveSession={handleSaveZetamac}
       />
 
@@ -367,7 +403,6 @@ export function QuantTerminalApp({
         today={today}
         overdueUpsolvesCount={overdueUpsolvesCount}
         yesterdayStrain={yesterdayStrain}
-        muted={muted}
         onSave={handleUpdateDailyLog}
       />
     </div>

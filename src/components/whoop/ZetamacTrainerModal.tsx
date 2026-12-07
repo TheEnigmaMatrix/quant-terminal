@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { CheckCircle2, Flame, Play, RotateCcw, X, Zap } from "lucide-react";
-import { playUiSound } from "@/lib/sound";
+import { soundManager } from "@/lib/sounds";
 
 interface Problem {
   prompt: string;
@@ -44,7 +44,6 @@ interface ZetamacTrainerModalProps {
   open: boolean;
   onClose: () => void;
   bestEver: number;
-  muted?: boolean;
   onSaveSession: (payload: {
     score: number;
     correct_count: number;
@@ -57,7 +56,6 @@ export function ZetamacTrainerModal({
   open,
   onClose,
   bestEver,
-  muted = false,
   onSaveSession,
 }: ZetamacTrainerModalProps) {
   const [phase, setPhase] = useState<"ready" | "running" | "finished">("ready");
@@ -99,14 +97,14 @@ export function ZetamacTrainerModal({
       setSecondsLeft((prev) => {
         if (prev <= 1) {
           setPhase("finished");
-          playUiSound("success", muted);
+          soundManager.play("ring-closed");
           return 0;
         }
         return prev - 1;
       });
     }, 1000);
     return () => window.clearInterval(id);
-  }, [phase, muted]);
+  }, [phase]);
 
   const handleSave = async () => {
     if (saving || saved) return;
@@ -130,7 +128,7 @@ export function ZetamacTrainerModal({
     const cleaned = val.replace(/[^0-9-]/g, "");
     setInput(cleaned);
     if (cleaned !== "" && Number(cleaned) === problem.answer) {
-      playUiSound("tick", muted);
+      soundManager.play("tick");
       setScore((s) => s + 1);
       setAttempts((a) => a + 1);
       setInput("");
