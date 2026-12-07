@@ -5,6 +5,7 @@ import { computeDayMetrics } from "./whoop-engine";
 import type {
   ApplicationEntry,
   ChecklistItem,
+  CpDrillItem,
   DailyLog,
   DashboardSnapshot,
   HardGate,
@@ -45,10 +46,189 @@ export function getDb(): Database.Database {
   db.pragma("foreign_keys = ON");
 
   initSchema(db);
+  migrateSchema(db);
   seedIfEmpty(db);
+  seedCpDrillsIfEmpty(db);
 
   globalThis.__quantDb = db;
   return db;
+}
+
+function migrateSchema(db: Database.Database) {
+  const cols = db
+    .prepare("PRAGMA table_info(quant_signals)")
+    .all() as Array<{ name: string }>;
+  const names = new Set(cols.map((c) => c.name));
+  if (!names.has("buffer_days_used")) {
+    db.exec(
+      "ALTER TABLE quant_signals ADD COLUMN buffer_days_used INTEGER NOT NULL DEFAULT 0"
+    );
+  }
+  if (!names.has("buffer_days_total")) {
+    db.exec(
+      "ALTER TABLE quant_signals ADD COLUMN buffer_days_total INTEGER NOT NULL DEFAULT 14"
+    );
+  }
+}
+
+function seedCpDrillsIfEmpty(db: Database.Database) {
+  const cnt = db
+    .prepare("SELECT COUNT(*) as cnt FROM cp_drills")
+    .get() as { cnt: number };
+  if (cnt.cnt > 0) return;
+
+  const insert = db.prepare(`
+    INSERT INTO cp_drills (id, track, tier, title, target_count, completed_count, completed, notes)
+    VALUES (@id, @track, @tier, @title, @target_count, @completed_count, @completed, @notes)
+  `);
+
+  const rows: CpDrillItem[] = [
+    {
+      id: "cses-intro-sort",
+      track: "cses",
+      tier: "Pre-Cal (Days 1–12)",
+      title: "CSES Introductory + Sorting & Searching",
+      target_count: 15,
+      completed_count: 15,
+      completed: 1,
+      notes: "Completed 15 core problems with fast_io & int64 template.",
+    },
+    {
+      id: "cses-dp",
+      track: "cses",
+      tier: "Months 2–3",
+      title: "CSES Dynamic Programming",
+      target_count: 19,
+      completed_count: 3,
+      completed: 0,
+      notes: "Dice Combinations -> Grid Paths -> Edit Distance.",
+    },
+    {
+      id: "cses-graphs",
+      track: "cses",
+      tier: "Months 2–3",
+      title: "CSES Graph Algorithms",
+      target_count: 20,
+      completed_count: 0,
+      completed: 0,
+      notes: "BFS/DFS, Dijkstra, Bellman-Ford, DSU & Topo Sort.",
+    },
+    {
+      id: "cses-trees-math",
+      track: "cses",
+      tier: "Months 4–5",
+      title: "CSES Tree Algorithms & Mathematics",
+      target_count: 20,
+      completed_count: 0,
+      completed: 0,
+      notes: "Combinatorics, Modular Inverse, Binary Lifting.",
+    },
+    {
+      id: "cp31-1100-1300",
+      track: "cp31",
+      tier: "Pre-Cal (Days 1–12)",
+      title: "TLE CP-31 Sheet (1100–1300 Rating)",
+      target_count: 25,
+      completed_count: 17,
+      completed: 0,
+      notes: "Optimize for Accepted on first submission; 0 overflow bugs.",
+    },
+    {
+      id: "cp31-1400-1500",
+      track: "cp31",
+      tier: "Months 2–3",
+      title: "TLE CP-31 Sheet (1400–1500 Rating)",
+      target_count: 31,
+      completed_count: 0,
+      completed: 0,
+      notes: "Greedy invariants, DP states & binary search on answer.",
+    },
+    {
+      id: "cf-prob-games-dp",
+      track: "cp31",
+      tier: "Months 4–5",
+      title: "CF Probabilities, Games & DP Tags (1500–1700)",
+      target_count: 30,
+      completed_count: 0,
+      completed: 0,
+      notes: "Direct Quant OA overlap: expected value DP & Nim/Grundy.",
+    },
+    {
+      id: "cph-1-6",
+      track: "cph",
+      tier: "Pre-Cal + Month 1",
+      title: "CPH Ch. 1–6 (STL, Sorting, Binary Search, Greedy)",
+      target_count: 6,
+      completed_count: 4,
+      completed: 0,
+      notes: "20-min targeted chapter skim -> immediate coding.",
+    },
+    {
+      id: "cph-7-11-16",
+      track: "cph",
+      tier: "Months 2–3",
+      title: "CPH Ch. 7 & 11–16 (DP, Graphs, Trees, DSU)",
+      target_count: 7,
+      completed_count: 0,
+      completed: 0,
+      notes: "Never read linearly; match topic to CP-31/CSES block.",
+    },
+    {
+      id: "atcoder-edudp",
+      track: "atcoder",
+      tier: "Months 4–5",
+      title: "AtCoder Educational DP Contest (A–Z)",
+      target_count: 26,
+      completed_count: 0,
+      completed: 0,
+      notes: "Essential DP state transitions & bitmask/probability DP.",
+    },
+    {
+      id: "atcoder-abc-def",
+      track: "atcoder",
+      tier: "Weekly Saturday",
+      title: "AtCoder ABC Tasks D, E, F (Quant OA Mirror)",
+      target_count: 15,
+      completed_count: 1,
+      completed: 0,
+      notes: "Mandatory Saturday contest + 24h Mistake Log upsolve.",
+    },
+    {
+      id: "virtual-1",
+      track: "virtual",
+      tier: "Litmus Test (Dec 12–15)",
+      title: "Virtual Contest #1 (Strict 2h Div.2/3)",
+      target_count: 1,
+      completed_count: 1,
+      completed: 1,
+      notes: "Solved A & B cleanly; upsolved C (int64 overflow).",
+    },
+    {
+      id: "virtual-2",
+      track: "virtual",
+      tier: "Litmus Test (Dec 12–15)",
+      title: "Virtual Contest #2 (Target ~1350+ perf)",
+      target_count: 1,
+      completed_count: 0,
+      completed: 0,
+      notes: "Scheduled before Dec 15 calibration gate.",
+    },
+    {
+      id: "virtual-3",
+      track: "virtual",
+      tier: "Litmus Test (Dec 12–15)",
+      title: "Virtual Contest #3 (Final Calibration Unlock)",
+      target_count: 1,
+      completed_count: 0,
+      completed: 0,
+      notes: "Unlocks 6-contest live rated Codeforces calibration window.",
+    },
+  ];
+
+  const tx = db.transaction(() => {
+    for (const r of rows) insert.run(r);
+  });
+  tx();
 }
 
 function initSchema(db: Database.Database) {
@@ -144,7 +324,20 @@ function initSchema(db: Database.Database) {
       backtester_status TEXT NOT NULL DEFAULT 'Planned (Phase 2)',
       timeseries_status TEXT NOT NULL DEFAULT 'Planned (Phase 2)',
       options_pricer_status TEXT NOT NULL DEFAULT 'Planned (July 2027)',
+      buffer_days_used INTEGER NOT NULL DEFAULT 0,
+      buffer_days_total INTEGER NOT NULL DEFAULT 14,
       updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS cp_drills (
+      id TEXT PRIMARY KEY,
+      track TEXT NOT NULL,
+      tier TEXT NOT NULL,
+      title TEXT NOT NULL,
+      target_count INTEGER NOT NULL,
+      completed_count INTEGER NOT NULL DEFAULT 0,
+      completed INTEGER NOT NULL DEFAULT 0,
+      notes TEXT NOT NULL DEFAULT ''
     );
 
     CREATE TABLE IF NOT EXISTS zetamac_sessions (
@@ -1027,6 +1220,10 @@ export function getDashboardSnapshot(): DashboardSnapshot {
     .prepare("SELECT * FROM quant_signals WHERE id = 1")
     .get() as QuantSignals;
 
+  const cpDrills = db
+    .prepare("SELECT * FROM cp_drills ORDER BY track ASC, id ASC")
+    .all() as CpDrillItem[];
+
   const zetamacSessions = db
     .prepare("SELECT * FROM zetamac_sessions ORDER BY played_at DESC LIMIT 30")
     .all() as ZetamacSession[];
@@ -1105,6 +1302,7 @@ export function getDashboardSnapshot(): DashboardSnapshot {
     checklist,
     gates,
     signals,
+    cpDrills,
     zetamacSessions,
     overdueUpsolvesCount,
     redoDueCount,

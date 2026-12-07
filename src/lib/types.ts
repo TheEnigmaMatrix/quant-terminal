@@ -134,7 +134,20 @@ export interface QuantSignals {
   backtester_status: string;
   timeseries_status: string;
   options_pricer_status: string;
+  buffer_days_used: number;
+  buffer_days_total: number;
   updated_at: string;
+}
+
+export interface CpDrillItem {
+  id: string;
+  track: "cses" | "cp31" | "cph" | "atcoder" | "virtual";
+  tier: string;
+  title: string;
+  target_count: number;
+  completed_count: number;
+  completed: number; // 0 or 1
+  notes: string;
 }
 
 export interface ZetamacSession {
@@ -159,6 +172,7 @@ export interface DashboardSnapshot {
   checklist: ChecklistItem[];
   gates: HardGate[];
   signals: QuantSignals;
+  cpDrills: CpDrillItem[];
   zetamacSessions: ZetamacSession[];
   overdueUpsolvesCount: number;
   redoDueCount: number;

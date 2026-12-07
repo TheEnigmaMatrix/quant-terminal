@@ -70,14 +70,14 @@ export function WhoopRing({
         </svg>
 
         <div className="absolute inset-0 flex flex-col items-center justify-center px-3">
-          <span className="whoop-label text-[10px] tracking-[0.16em] text-[#8B98A8]">
+          <span className="whoop-label text-[10px] tracking-[0.16em] text-[#8B949E]">
             {label}
           </span>
           <AnimatedNumber
             value={value}
             decimals={decimals}
             suffix={suffix}
-            className="mt-0.5 text-3xl font-extrabold tracking-tight text-white"
+            className="mt-0.5 font-mono text-3xl font-extrabold tracking-tight text-white tabular-nums"
           />
           {badgeText && (
             <span

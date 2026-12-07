@@ -5,12 +5,16 @@ import { AnimatePresence, motion } from "framer-motion";
 import {
   Activity,
   AlertOctagon,
-  BookMarked,
-  Briefcase,
+  Code2,
   Flag,
   LayoutDashboard,
+  PlusCircle,
+  ShieldAlert,
+  Volume2,
+  VolumeX,
   Zap,
 } from "lucide-react";
+import { playUiSound } from "@/lib/sound";
 import type {
   ApplicationChannel,
   ApplicationStatus,
@@ -21,34 +25,26 @@ import type {
   MistakeStatus,
   QuantSignals,
 } from "@/lib/types";
-import { InternshipsCrmView } from "./views/InternshipsCrmView";
-import { JournalView } from "./views/JournalView";
+import { AnalyticsView } from "./views/AnalyticsView";
+import { CsesCfView } from "./views/CsesCfView";
 import { MistakeLogView } from "./views/MistakeLogView";
 import { RoadmapGatesView } from "./views/RoadmapGatesView";
-import { StrainAnalyticsView } from "./views/StrainAnalyticsView";
 import { TodayOverviewView } from "./views/TodayOverviewView";
+import { LogDayModal } from "./whoop/LogDayModal";
 import { ZetamacTrainerModal } from "./whoop/ZetamacTrainerModal";
 
-type NavTab =
-  | "overview"
-  | "analytics"
-  | "mistakes"
-  | "roadmap"
-  | "internships"
-  | "journal";
+type DockTab = "today" | "analytics" | "roadmap" | "cses" | "mistakes";
 
-const NAV_ITEMS: Array<{
-  id: NavTab;
+const DOCK_ITEMS: Array<{
+  id: DockTab;
   label: string;
-  shortLabel: string;
   icon: typeof LayoutDashboard;
 }> = [
-  { id: "overview", label: "Overview", shortLabel: "Today", icon: LayoutDashboard },
-  { id: "analytics", label: "Strain & Grind", shortLabel: "Strain", icon: Activity },
-  { id: "mistakes", label: "Mistake Log", shortLabel: "Mistakes", icon: AlertOctagon },
-  { id: "roadmap", label: "Roadmap & Gates", shortLabel: "Gates", icon: Flag },
-  { id: "internships", label: "Internships CRM", shortLabel: "Apps", icon: Briefcase },
-  { id: "journal", label: "WHOOP Journal", shortLabel: "Journal", icon: BookMarked },
+  { id: "today", label: "Today", icon: LayoutDashboard },
+  { id: "analytics", label: "Analytics", icon: Activity },
+  { id: "roadmap", label: "Roadmap", icon: Flag },
+  { id: "cses", label: "CSES & CF", icon: Code2 },
+  { id: "mistakes", label: "Mistakes", icon: AlertOctagon },
 ];
 
 export function QuantTerminalApp({
@@ -57,8 +53,24 @@ export function QuantTerminalApp({
   initialSnapshot: DashboardSnapshot;
 }) {
   const [snapshot, setSnapshot] = useState<DashboardSnapshot>(initialSnapshot);
-  const [activeTab, setActiveTab] = useState<NavTab>("overview");
+  const [activeTab, setActiveTab] = useState<DockTab>("today");
   const [zetamacOpen, setZetamacOpen] = useState(false);
+  const [logDayOpen, setLogDayOpen] = useState(false);
+  const [muted, setMuted] = useState<boolean>(() => {
+    if (typeof window === "undefined") return false;
+    return window.localStorage.getItem("qt_muted") === "1";
+  });
+
+  const toggleMute = () => {
+    setMuted((prev) => {
+      const next = !prev;
+      if (typeof window !== "undefined") {
+        window.localStorage.setItem("qt_muted", next ? "1" : "0");
+      }
+      if (!next) playUiSound("toggle", false);
+      return next;
+    });
+  };
 
   const mutate = async (url: string, method: string, body?: unknown) => {
     const res = await fetch(url, {
@@ -72,11 +84,23 @@ export function QuantTerminalApp({
     }
   };
 
-  const handleUpdateDailyLog = (patch: Partial<DailyLog>) =>
-    mutate("/api/daily-log", "PATCH", {
+  const handleUpdateDailyLog = async (patch: Partial<DailyLog>) => {
+    playUiSound("tick", muted);
+    await mutate("/api/daily-log", "PATCH", {
       date: snapshot.today.date,
       ...patch,
     });
+  };
+
+  const handleToggleExamMode = async () => {
+    const nextExam = snapshot.today.exam_week === 1 ? 0 : 1;
+    playUiSound("toggle", muted);
+    await mutate("/api/daily-log", "PATCH", {
+      date: snapshot.today.date,
+      exam_week: nextExam,
+      operating_mode: nextExam === 1 ? "exam_maintenance" : "normal_term",
+    });
+  };
 
   const handleSaveZetamac = (payload: {
     score: number;
@@ -85,8 +109,19 @@ export function QuantTerminalApp({
     duration_sec: number;
   }) => mutate("/api/zetamac", "POST", payload);
 
-  const handleUpdateSignals = (patch: Partial<QuantSignals>) =>
-    mutate("/api/roadmap", "PATCH", { type: "signals", signals: patch });
+  const handleUpdateSignals = async (patch: Partial<QuantSignals>) => {
+    playUiSound("tick", muted);
+    await mutate("/api/roadmap", "PATCH", { type: "signals", signals: patch });
+  };
+
+  const handleUpdateDrill = async (payload: {
+    id: string;
+    completed_count?: number;
+    completed?: boolean;
+  }) => {
+    playUiSound("tick", muted);
+    await mutate("/api/roadmap", "PATCH", { type: "cp_drill", ...payload });
+  };
 
   const handleAddMistake = (payload: {
     problem_title: string;
@@ -97,17 +132,22 @@ export function QuantTerminalApp({
     fix_note: string;
   }) => mutate("/api/mistakes", "POST", payload);
 
-  const handleUpdateMistake = (payload: {
+  const handleUpdateMistake = async (payload: {
     id: number;
     status?: MistakeStatus;
     fix_note?: string;
-  }) => mutate("/api/mistakes", "PATCH", payload);
+  }) => {
+    playUiSound("success", muted);
+    await mutate("/api/mistakes", "PATCH", payload);
+  };
 
   const handleDeleteMistake = (id: number) =>
     mutate(`/api/mistakes?id=${id}`, "DELETE");
 
-  const handleToggleChecklist = (id: string, completed: boolean) =>
-    mutate("/api/roadmap", "PATCH", { type: "checklist", id, completed });
+  const handleToggleChecklist = async (id: string, completed: boolean) => {
+    playUiSound("tick", muted);
+    await mutate("/api/roadmap", "PATCH", { type: "checklist", id, completed });
+  };
 
   const handleUpdateGate = (id: string, status: GateStatus, notes?: string) =>
     mutate("/api/roadmap", "PATCH", { type: "gate", id, status, notes });
@@ -130,215 +170,205 @@ export function QuantTerminalApp({
   const handleDeleteApplication = (id: number) =>
     mutate(`/api/applications?id=${id}`, "DELETE");
 
-  const { todayMetrics, signals, overdueUpsolvesCount } = snapshot;
+  const { today, todayMetrics, history, signals, overdueUpsolvesCount } = snapshot;
+  const examActive = today.exam_week === 1;
   const recoveryColor =
     todayMetrics.recoveryZone === "green"
-      ? "#16E668"
+      ? "#00E676"
       : todayMetrics.recoveryZone === "yellow"
         ? "#FFD60A"
         : "#FF3B30";
 
+  const yesterdayStrain =
+    history.length >= 2 ? history[history.length - 2].metrics.strain : 12.0;
+
   return (
-    <div className="min-h-screen bg-[#07090C] pb-24 lg:flex lg:pb-0">
-      {/* Desktop Left Sidebar */}
-      <aside className="hidden lg:flex lg:w-64 lg:shrink-0 lg:flex-col lg:justify-between lg:border-r lg:border-white/8 lg:bg-[#0B0F15] lg:p-5">
-        <div>
-          <div className="flex items-center gap-2.5 px-1">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-white text-[#07090C] font-black text-sm tracking-tighter">
+    <div className="min-h-screen bg-[#08090A] text-[#F4F7FA]">
+      {/* Minimal Floating Top Dock */}
+      <header className="sticky top-0 z-40 px-3 pt-3 sm:px-6">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#22262C] bg-[#121417]/95 px-3 py-2 shadow-2xl backdrop-blur-md">
+          {/* Brand + Live Telemetry */}
+          <div className="flex items-center gap-2.5 pl-1">
+            <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-white font-mono text-xs font-black tracking-tighter text-[#08090A]">
               QT
             </div>
-            <div>
-              <div className="text-sm font-black tracking-wider text-white uppercase">
-                Quant Terminal
+            <div className="hidden sm:block">
+              <div className="text-xs font-extrabold tracking-wider text-white uppercase">
+                Quant Lab
               </div>
-              <div className="text-[10px] font-bold tracking-[0.14em] text-[#8B98A8] uppercase">
-                WHOOP Performance OS
-              </div>
-            </div>
-          </div>
-
-          {/* Live Compact Telemetry Pill */}
-          <div className="mt-5 grid grid-cols-2 gap-2 rounded-2xl border border-white/8 bg-[#07090C] p-3">
-            <div>
-              <div className="whoop-label text-[9px]">Recovery</div>
-              <div
-                className="font-mono text-lg font-extrabold"
-                style={{ color: recoveryColor }}
-              >
-                {todayMetrics.recovery}%
-              </div>
-            </div>
-            <div>
-              <div className="whoop-label text-[9px]">Strain</div>
-              <div className="font-mono text-lg font-extrabold text-[#00A8FF]">
-                {todayMetrics.strain.toFixed(1)}
+              <div className="flex items-center gap-1.5 font-mono text-[10px] font-bold tabular-nums">
+                <span style={{ color: recoveryColor }}>
+                  {todayMetrics.recovery}% REC
+                </span>
+                <span className="text-[#8B949E]">•</span>
+                <span className="text-[#00A8FF]">
+                  {todayMetrics.strain.toFixed(1)} STRAIN
+                </span>
               </div>
             </div>
           </div>
 
-          <nav className="mt-5 space-y-1">
-            {NAV_ITEMS.map((item) => {
+          {/* Centered Pill Navbar with Framer Motion layoutId */}
+          <nav className="order-3 flex w-full items-center justify-center gap-1 overflow-x-auto rounded-xl border border-[#22262C] bg-[#08090A] p-1 lg:order-2 lg:w-auto">
+            {DOCK_ITEMS.map((item) => {
               const Icon = item.icon;
               const active = activeTab === item.id;
               return (
                 <button
                   key={item.id}
                   type="button"
-                  onClick={() => setActiveTab(item.id)}
-                  className={`relative flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-xs font-bold transition ${
-                    active
-                      ? "bg-white/10 text-white"
-                      : "text-[#8B98A8] hover:bg-white/[0.04] hover:text-white"
+                  onClick={() => {
+                    playUiSound("tick", muted);
+                    setActiveTab(item.id);
+                  }}
+                  className={`relative flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold whitespace-nowrap transition-colors ${
+                    active ? "text-[#08090A]" : "text-[#8B949E] hover:text-white"
                   }`}
                 >
-                  <span className="flex items-center gap-2.5">
-                    <Icon
-                      className={`h-4 w-4 ${
-                        active ? "text-[#00A8FF]" : "text-[#8B98A8]"
-                      }`}
+                  {active && (
+                    <motion.span
+                      layoutId="top-dock-pill"
+                      transition={{ type: "spring", stiffness: 380, damping: 30 }}
+                      className="absolute inset-0 rounded-lg bg-white"
                     />
-                    {item.label}
-                  </span>
-                  {item.id === "mistakes" && overdueUpsolvesCount > 0 && (
-                    <span className="rounded-full bg-[#FF3B30] px-1.5 py-0.5 font-mono text-[10px] text-white">
-                      {overdueUpsolvesCount}
-                    </span>
                   )}
+                  <span className="relative z-10 flex items-center gap-1.5">
+                    <Icon className="h-3.5 w-3.5" />
+                    {item.label}
+                    {item.id === "mistakes" && overdueUpsolvesCount > 0 && (
+                      <span className="rounded-full bg-[#FF3B30] px-1.5 py-0.2 font-mono text-[10px] text-white">
+                        {overdueUpsolvesCount}
+                      </span>
+                    )}
+                  </span>
                 </button>
               );
             })}
           </nav>
-        </div>
 
-        <div className="space-y-2 border-t border-white/8 pt-4">
-          <button
-            type="button"
-            onClick={() => setZetamacOpen(true)}
-            className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#00A8FF] px-3 py-2.5 text-xs font-bold text-[#07090C] transition hover:bg-[#33BAFF]"
-          >
-            <Zap className="h-3.5 w-3.5 fill-current" />
-            Quick Zetamac 120s
-          </button>
-          <div className="rounded-xl border border-white/8 bg-[#07090C] p-3 text-[11px] text-[#8B98A8]">
-            <div className="font-bold text-white">IIT Jodhpur • 2nd Yr CSE</div>
-            <div className="mt-0.5">
-              {signals.cgpa.toFixed(2)} CGPA • IOQM/RMO • CF {signals.current_cf_rating}
-            </div>
-          </div>
-        </div>
-      </aside>
+          {/* Right Side Dock Controls: Exam-Week Mode + Sound + Log Day */}
+          <div className="order-2 flex items-center gap-2 lg:order-3">
+            <button
+              type="button"
+              onClick={handleToggleExamMode}
+              title="Toggle Exam-Week Maintenance Mode (Protects 9.79 CGPA)"
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-[11px] font-bold transition ${
+                examActive
+                  ? "border-[#FFD60A] bg-[#FFD60A]/15 text-[#FFD60A]"
+                  : "border-[#22262C] bg-[#08090A] text-[#8B949E] hover:text-white"
+              }`}
+            >
+              <ShieldAlert className="h-3.5 w-3.5" />
+              <span className="hidden md:inline">
+                {examActive ? "Exam Mode ON" : "Exam Mode"}
+              </span>
+            </button>
 
-      {/* Main Content */}
-      <main className="flex-1 px-4 py-5 sm:px-6 lg:px-8 lg:py-7">
-        <div className="mx-auto max-w-6xl">
-          {/* Mobile Header */}
-          <div className="mb-4 flex items-center justify-between lg:hidden">
-            <div className="flex items-center gap-2">
-              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-white text-xs font-black text-[#07090C]">
-                QT
-              </div>
-              <div>
-                <div className="text-xs font-black tracking-wider text-white uppercase">
-                  Quant Terminal
-                </div>
-                <div className="text-[10px] text-[#8B98A8]">
-                  REC {todayMetrics.recovery}% • STRAIN {todayMetrics.strain.toFixed(1)}
-                </div>
-              </div>
-            </div>
+            <button
+              type="button"
+              onClick={toggleMute}
+              title={muted ? "Unmute UI feedback sounds" : "Mute UI feedback sounds"}
+              className="flex h-8 w-8 items-center justify-center rounded-xl border border-[#22262C] bg-[#08090A] text-[#8B949E] transition hover:border-[#343A43] hover:text-white"
+            >
+              {muted ? (
+                <VolumeX className="h-3.5 w-3.5 text-[#FF3B30]" />
+              ) : (
+                <Volume2 className="h-3.5 w-3.5 text-[#00A8FF]" />
+              )}
+            </button>
+
             <button
               type="button"
               onClick={() => setZetamacOpen(true)}
-              className="inline-flex items-center gap-1 rounded-lg bg-[#00A8FF] px-3 py-1.5 text-xs font-bold text-[#07090C]"
+              title="Launch 120s Zetamac Drill"
+              className="hidden h-8 items-center gap-1 rounded-xl border border-[#22262C] bg-[#08090A] px-2.5 text-[11px] font-bold text-[#00A8FF] transition hover:border-[#00A8FF]/50 sm:inline-flex"
             >
               <Zap className="h-3.5 w-3.5" />
-              Zetamac
+              120s
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setLogDayOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#00E676] px-3.5 py-1.5 text-xs font-extrabold text-[#08090A] transition hover:bg-[#2BF28A]"
+            >
+              <PlusCircle className="h-3.5 w-3.5" />
+              Log Day
             </button>
           </div>
-
-          <AnimatePresence mode="wait">
-            <motion.div
-              key={activeTab}
-              initial={{ opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -6 }}
-              transition={{ duration: 0.18 }}
-            >
-              {activeTab === "overview" && (
-                <TodayOverviewView
-                  snapshot={snapshot}
-                  onUpdateDailyLog={handleUpdateDailyLog}
-                  onOpenZetamac={() => setZetamacOpen(true)}
-                  onNavigate={(tab) => setActiveTab(tab as NavTab)}
-                />
-              )}
-              {activeTab === "analytics" && (
-                <StrainAnalyticsView
-                  snapshot={snapshot}
-                  onUpdateSignals={handleUpdateSignals}
-                />
-              )}
-              {activeTab === "mistakes" && (
-                <MistakeLogView
-                  snapshot={snapshot}
-                  onAddMistake={handleAddMistake}
-                  onUpdateMistake={handleUpdateMistake}
-                  onDeleteMistake={handleDeleteMistake}
-                />
-              )}
-              {activeTab === "roadmap" && (
-                <RoadmapGatesView
-                  snapshot={snapshot}
-                  onToggleChecklist={handleToggleChecklist}
-                  onUpdateGate={handleUpdateGate}
-                />
-              )}
-              {activeTab === "internships" && (
-                <InternshipsCrmView
-                  snapshot={snapshot}
-                  onAddApplication={handleAddApplication}
-                  onUpdateApplication={handleUpdateApplication}
-                  onDeleteApplication={handleDeleteApplication}
-                />
-              )}
-              {activeTab === "journal" && (
-                <JournalView
-                  snapshot={snapshot}
-                  onUpdateDailyLog={handleUpdateDailyLog}
-                />
-              )}
-            </motion.div>
-          </AnimatePresence>
         </div>
-      </main>
+      </header>
 
-      {/* Mobile WHOOP-Style Bottom Tab Bar */}
-      <nav className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-6 border-t border-white/10 bg-[#0B0F15]/95 px-1 py-2 backdrop-blur-lg lg:hidden">
-        {NAV_ITEMS.map((item) => {
-          const Icon = item.icon;
-          const active = activeTab === item.id;
-          return (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => setActiveTab(item.id)}
-              className={`flex flex-col items-center justify-center gap-1 rounded-lg py-1 text-[10px] font-bold ${
-                active ? "text-[#00A8FF]" : "text-[#8B98A8]"
-              }`}
-            >
-              <Icon className="h-4 w-4" />
-              <span>{item.shortLabel}</span>
-            </button>
-          );
-        })}
-      </nav>
+      {/* Main Content */}
+      <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
+        <AnimatePresence mode="wait">
+          <motion.div
+            key={activeTab}
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -6 }}
+            transition={{ duration: 0.18 }}
+          >
+            {activeTab === "today" && (
+              <TodayOverviewView
+                snapshot={snapshot}
+                onUpdateDailyLog={handleUpdateDailyLog}
+                onOpenZetamac={() => setZetamacOpen(true)}
+                onOpenLogDay={() => setLogDayOpen(true)}
+                onNavigate={(tab) => setActiveTab(tab)}
+              />
+            )}
+            {activeTab === "analytics" && (
+              <AnalyticsView
+                snapshot={snapshot}
+                onUpdateSignals={handleUpdateSignals}
+              />
+            )}
+            {activeTab === "roadmap" && (
+              <RoadmapGatesView
+                snapshot={snapshot}
+                onToggleChecklist={handleToggleChecklist}
+                onUpdateGate={handleUpdateGate}
+                onUpdateSignals={handleUpdateSignals}
+                onAddApplication={handleAddApplication}
+                onUpdateApplication={handleUpdateApplication}
+                onDeleteApplication={handleDeleteApplication}
+              />
+            )}
+            {activeTab === "cses" && (
+              <CsesCfView snapshot={snapshot} onUpdateDrill={handleUpdateDrill} />
+            )}
+            {activeTab === "mistakes" && (
+              <MistakeLogView
+                snapshot={snapshot}
+                onAddMistake={handleAddMistake}
+                onUpdateMistake={handleUpdateMistake}
+                onDeleteMistake={handleDeleteMistake}
+              />
+            )}
+          </motion.div>
+        </AnimatePresence>
+      </main>
 
       {/* Built-in 120s Zetamac Mental Math Modal */}
       <ZetamacTrainerModal
         open={zetamacOpen}
         onClose={() => setZetamacOpen(false)}
         bestEver={signals.zetamac_best_ever}
+        muted={muted}
         onSaveSession={handleSaveZetamac}
+      />
+
+      {/* WHOOP Log Day Modal */}
+      <LogDayModal
+        key={today.date + today.updated_at}
+        open={logDayOpen}
+        onClose={() => setLogDayOpen(false)}
+        today={today}
+        overdueUpsolvesCount={overdueUpsolvesCount}
+        yesterdayStrain={yesterdayStrain}
+        muted={muted}
+        onSave={handleUpdateDailyLog}
       />
     </div>
   );

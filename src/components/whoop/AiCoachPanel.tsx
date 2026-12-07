@@ -55,7 +55,7 @@ export function AiCoachPanel() {
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2.5">
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-[#00A8FF]/25 to-[#8B5CF6]/25 text-[#00A8FF] ring-1 ring-white/10">
+          <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#22262C] bg-[#08090A] text-[#00A8FF]">
             <Bot className="h-4 w-4" />
           </div>
           <div>
@@ -63,11 +63,11 @@ export function AiCoachPanel() {
               <h3 className="text-sm font-bold tracking-wide text-white uppercase">
                 WHOOP Quant Coach
               </h3>
-              <span className="rounded-full border border-[#00A8FF]/30 bg-[#00A8FF]/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#00A8FF]">
-                {data?.mode === "gemini" ? "Gemini 4 Hydrogen" : "Ready"}
+              <span className="rounded-full border border-[#00A8FF]/30 bg-[#00A8FF]/10 px-2 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider text-[#00A8FF]">
+                {data?.mode === "gemini" ? "Gemini 4 Hydrogen" : "Telemetry Ready"}
               </span>
             </div>
-            <p className="text-xs text-[#8B98A8]">
+            <p className="text-xs text-[#8B949E]">
               Calibrates daily blocks, CGPA safety & Hard Gates from live SQLite telemetry
             </p>
           </div>

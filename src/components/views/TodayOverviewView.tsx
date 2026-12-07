@@ -33,13 +33,16 @@ interface TodayOverviewViewProps {
   snapshot: DashboardSnapshot;
   onUpdateDailyLog: (patch: Partial<DailyLog>) => Promise<void>;
   onOpenZetamac: () => void;
-  onNavigate: (tab: string) => void;
+  onOpenLogDay: () => void;
+  onNavigate: (tab: "today" | "analytics" | "roadmap" | "cses" | "mistakes") => void;
 }
 
 function getRecoveryColor(zone: "green" | "yellow" | "red") {
-  if (zone === "green") return { color: "#16E668", glow: "rgba(22,230,104,0.28)", label: "PRIME" };
-  if (zone === "yellow") return { color: "#FFD60A", glow: "rgba(255,214,10,0.24)", label: "MODERATE" };
-  return { color: "#FF3B30", glow: "rgba(255,59,48,0.28)", label: "PROTECT CGPA" };
+  if (zone === "green")
+    return { color: "#00E676", glow: "rgba(0,230,118,0.22)", label: "PRIME" };
+  if (zone === "yellow")
+    return { color: "#FFD60A", glow: "rgba(255,214,10,0.22)", label: "MODERATE" };
+  return { color: "#FF3B30", glow: "rgba(255,59,48,0.25)", label: "PROTECT CGPA" };
 }
 
 interface StepperRowProps {
@@ -62,21 +65,21 @@ function StepperRow({
   onChange,
 }: StepperRowProps) {
   return (
-    <div className="flex items-center justify-between gap-3 rounded-xl border border-white/8 bg-[#0A0E13] px-3 py-2.5">
+    <div className="flex items-center justify-between gap-3 rounded-xl border border-[#22262C] bg-[#08090A] px-3 py-2.5">
       <div className="min-w-0">
         <div className="truncate text-xs font-semibold text-white">{label}</div>
-        {sublabel && <div className="truncate text-[11px] text-[#8B98A8]">{sublabel}</div>}
+        {sublabel && <div className="truncate text-[11px] text-[#8B949E]">{sublabel}</div>}
       </div>
-      <div className="flex items-center gap-2 shrink-0">
+      <div className="flex shrink-0 items-center gap-2">
         {target !== undefined && (
-          <span className="font-mono text-[11px] text-[#8B98A8] tabular-nums">
+          <span className="font-mono text-[11px] text-[#8B949E] tabular-nums">
             /{target}
           </span>
         )}
         <button
           type="button"
           onClick={() => onChange(Math.max(min, Number((value - step).toFixed(2))))}
-          className="flex h-7 w-7 items-center justify-center rounded-lg border border-white/10 bg-white/5 text-white/80 transition hover:bg-white/10"
+          className="flex h-7 w-7 items-center justify-center rounded-lg border border-[#22262C] bg-[#121417] text-white/80 transition hover:border-[#343A43]"
         >
           <Minus className="h-3.5 w-3.5" />
         </button>
@@ -99,6 +102,7 @@ export function TodayOverviewView({
   snapshot,
   onUpdateDailyLog,
   onOpenZetamac,
+  onOpenLogDay,
   onNavigate,
 }: TodayOverviewViewProps) {
   const { today, todayMetrics, history, gates, signals, overdueUpsolvesCount } =
@@ -157,23 +161,24 @@ export function TodayOverviewView({
         </motion.div>
       )}
 
-      {/* WHOOP Hero Telemetry Strip */}
+      {/* Morning Command Center Telemetry Strip */}
       <div className="whoop-card rounded-3xl p-5 sm:p-6">
-        <div className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-white/8 pb-4">
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-[#22262C] pb-4">
           <div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <span className="whoop-label text-[#00A8FF]">{activePhase.name}</span>
-              <span className="rounded-full bg-white/8 px-2 py-0.5 font-mono text-[10px] font-bold text-white/80">
+              <span className="rounded-full border border-[#22262C] bg-[#08090A] px-2.5 py-0.5 font-mono text-[10px] font-bold text-[#D0D7DE] tabular-nums">
                 IITJ {signals.cgpa.toFixed(2)} CGPA • IOQM/RMO
               </span>
             </div>
-            <h2 className="mt-1 text-lg font-bold tracking-tight text-white">
-              Daily Performance Telemetry — {today.date}
-            </h2>
+            <h1 className="mt-1 text-lg font-bold tracking-tight text-white">
+              Morning Command Center —{" "}
+              <span className="font-mono text-[#D0D7DE] tabular-nums">{today.date}</span>
+            </h1>
           </div>
 
           {/* Operating Mode Switcher */}
-          <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-white/10 bg-[#07090C] p-1">
+          <div className="flex flex-wrap items-center gap-1 rounded-xl border border-[#22262C] bg-[#08090A] p-1">
             {(Object.keys(OPERATING_MODES) as OperatingMode[]).map((modeKey) => {
               const cfg = OPERATING_MODES[modeKey];
               const active = today.operating_mode === modeKey;
@@ -190,9 +195,9 @@ export function TodayOverviewView({
                   className={`rounded-lg px-2.5 py-1.5 text-[11px] font-bold transition ${
                     active
                       ? modeKey === "exam_maintenance"
-                        ? "bg-[#FFD60A] text-[#07090C]"
-                        : "bg-white text-[#07090C]"
-                      : "text-[#8B98A8] hover:text-white"
+                        ? "bg-[#FFD60A] text-[#08090A]"
+                        : "bg-white text-[#08090A]"
+                      : "text-[#8B949E] hover:text-white"
                   }`}
                 >
                   {cfg.shortLabel}
@@ -212,7 +217,9 @@ export function TodayOverviewView({
             glowColor={recVisual.glow}
             badgeText={recVisual.label}
             subtitle={`Sleep ${today.sleep_hours.toFixed(1)}h • Focus ${today.focus_quality}/5 • ${
-              overdueUpsolvesCount === 0 ? "0 overdue upsolves" : `${overdueUpsolvesCount} overdue`
+              overdueUpsolvesCount === 0
+                ? "0 overdue upsolves"
+                : `${overdueUpsolvesCount} overdue`
             }`}
           />
 
@@ -222,7 +229,7 @@ export function TodayOverviewView({
             maxValue={21}
             decimals={1}
             color="#00A8FF"
-            glowColor="rgba(0,168,255,0.28)"
+            glowColor="rgba(0,168,255,0.22)"
             badgeText={todayMetrics.strainZone.toUpperCase()}
             subtitle={`Optimal ${modeCfg.shortLabel} Band: ${todayMetrics.strainTargetMin}–${todayMetrics.strainTargetMax}`}
           />
@@ -232,23 +239,23 @@ export function TodayOverviewView({
             value={todayMetrics.consistency}
             maxValue={100}
             suffix="%"
-            color="#8B5CF6"
-            glowColor="rgba(139,92,246,0.28)"
+            color="#D0D7DE"
+            glowColor="rgba(208,215,222,0.16)"
             badgeText={`${snapshot.streakDays}D STREAK`}
             subtitle={`${todayMetrics.totalHours}h logged today vs ${modeCfg.dailyHoursTarget.toFixed(1)}h/d target`}
           />
         </div>
 
         {/* Next Hard Gate + Mode Description */}
-        <div className="mt-6 grid grid-cols-1 gap-3 border-t border-white/8 pt-4 lg:grid-cols-2">
-          <div className="flex items-center justify-between gap-3 rounded-xl border border-white/8 bg-[#07090C]/70 px-4 py-3">
+        <div className="mt-6 grid grid-cols-1 gap-3 border-t border-[#22262C] pt-4 lg:grid-cols-2">
+          <div className="flex items-center justify-between gap-3 rounded-xl border border-[#22262C] bg-[#08090A] px-4 py-3">
             <div className="flex items-center gap-3">
               <Target className="h-5 w-5 shrink-0 text-[#FFD60A]" />
               <div>
                 <div className="text-xs font-bold text-white">
                   Next Hard Gate: {nextGate.title} ({nextGate.gate_date})
                 </div>
-                <div className="text-[11px] text-[#8B98A8]">
+                <div className="text-[11px] text-[#8B949E]">
                   {nextGate.mandatory_criteria}
                 </div>
               </div>
@@ -256,20 +263,18 @@ export function TodayOverviewView({
             <button
               type="button"
               onClick={() => onNavigate("roadmap")}
-              className="shrink-0 rounded-lg border border-[#FFD60A]/35 bg-[#FFD60A]/15 px-2.5 py-1 font-mono text-xs font-bold text-[#FFD60A]"
+              className="shrink-0 rounded-lg border border-[#FFD60A]/35 bg-[#FFD60A]/15 px-2.5 py-1 font-mono text-xs font-bold text-[#FFD60A] tabular-nums"
             >
               T-{daysUntilGate}d
             </button>
           </div>
 
-          <div className="flex items-center justify-between gap-3 rounded-xl border border-white/8 bg-[#07090C]/70 px-4 py-3">
+          <div className="flex items-center justify-between gap-3 rounded-xl border border-[#22262C] bg-[#08090A] px-4 py-3">
             <div className="flex items-center gap-3">
               <Flame className="h-5 w-5 shrink-0 text-[#00A8FF]" />
               <div>
-                <div className="text-xs font-bold text-white">
-                  {modeCfg.label}
-                </div>
-                <div className="text-[11px] text-[#8B98A8]">{modeCfg.description}</div>
+                <div className="text-xs font-bold text-white">{modeCfg.label}</div>
+                <div className="text-[11px] text-[#8B949E]">{modeCfg.description}</div>
               </div>
             </div>
           </div>
@@ -283,7 +288,7 @@ export function TodayOverviewView({
           <div>
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#00A8FF]/15 text-[#00A8FF]">
+                <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#22262C] bg-[#08090A] text-[#00A8FF]">
                   <Zap className="h-4 w-4" />
                 </div>
                 <div>
@@ -294,9 +299,9 @@ export function TodayOverviewView({
               <button
                 type="button"
                 onClick={onOpenZetamac}
-                className="rounded-lg bg-[#00A8FF] px-2.5 py-1.5 text-[11px] font-bold text-[#07090C] transition hover:bg-[#33BAFF]"
+                className="rounded-lg bg-[#00A8FF] px-2.5 py-1.5 text-[11px] font-bold text-[#08090A] transition hover:bg-[#33BAFF]"
               >
-                Run 120s Sprint
+                Run 120s
               </button>
             </div>
 
@@ -331,7 +336,7 @@ export function TodayOverviewView({
           <div>
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#16E668]/15 text-[#16E668]">
+                <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#22262C] bg-[#08090A] text-[#00E676]">
                   <Calculator className="h-4 w-4" />
                 </div>
                 <div>
@@ -339,8 +344,9 @@ export function TodayOverviewView({
                   <h3 className="text-sm font-bold text-white">Green Book & Probability</h3>
                 </div>
               </div>
-              <span className="font-mono text-xs font-bold text-[#16E668]">
-                {today.green_book_ch124 + today.green_book_ch567}/{modeCfg.dailyTargets.greenBookProblems}
+              <span className="font-mono text-xs font-bold text-[#00E676] tabular-nums">
+                {today.green_book_ch124 + today.green_book_ch567}/
+                {modeCfg.dailyTargets.greenBookProblems}
               </span>
             </div>
 
@@ -372,7 +378,7 @@ export function TodayOverviewView({
             <StruggleTimer
               label="20m Blank-Paper Rule"
               minutes={20}
-              accentColor="#16E668"
+              accentColor="#00E676"
             />
           </div>
         </div>
@@ -382,7 +388,7 @@ export function TodayOverviewView({
           <div>
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#8B5CF6]/15 text-[#8B5CF6]">
+                <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#22262C] bg-[#08090A] text-[#D0D7DE]">
                   <Code2 className="h-4 w-4" />
                 </div>
                 <div>
@@ -390,9 +396,13 @@ export function TodayOverviewView({
                   <h3 className="text-sm font-bold text-white">CP + CPH & Contests</h3>
                 </div>
               </div>
-              <span className="font-mono text-xs font-bold text-[#8B5CF6]">
-                CF {signals.current_cf_rating}
-              </span>
+              <button
+                type="button"
+                onClick={() => onNavigate("cses")}
+                className="font-mono text-xs font-bold text-[#00A8FF] hover:underline tabular-nums"
+              >
+                CF {signals.current_cf_rating} →
+              </button>
             </div>
 
             <div className="mt-4 space-y-2.5">
@@ -427,13 +437,13 @@ export function TodayOverviewView({
             <StruggleTimer
               label="35m CP Struggle Rule"
               minutes={35}
-              accentColor="#8B5CF6"
+              accentColor="#00A8FF"
             />
           </div>
         </div>
       </div>
 
-      {/* Projects / Apps / Review Strip + 7-Day Telemetry + AI Coach */}
+      {/* Projects / Apps / Review Strip + 7-Day Trend + AI Coach */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
         <div className="space-y-4 lg:col-span-5">
           <div className="whoop-card rounded-2xl p-5">
@@ -444,7 +454,7 @@ export function TodayOverviewView({
                   Projects, Apps & Review
                 </h3>
               </div>
-              <span className="font-mono text-xs text-[#8B98A8]">
+              <span className="font-mono text-xs text-[#8B949E] tabular-nums">
                 7d Total:{" "}
                 <AnimatedNumber
                   value={snapshot.weeklyHours.total}
@@ -483,7 +493,7 @@ export function TodayOverviewView({
               <div className="flex items-center gap-2">
                 <BookOpen className="h-4 w-4 text-[#00A8FF]" />
                 <h3 className="text-xs font-bold uppercase tracking-wider text-white">
-                  7-Day Strain vs Recovery
+                  7-Day Recovery Curve
                 </h3>
               </div>
               <button
@@ -491,21 +501,21 @@ export function TodayOverviewView({
                 onClick={() => onNavigate("analytics")}
                 className="text-[11px] font-semibold text-[#00A8FF] hover:underline"
               >
-                Full Analytics →
+                Heatmaps & Radar →
               </button>
             </div>
             <div className="h-44 w-full">
               <ResponsiveContainer width="100%" height="100%">
                 <AreaChart data={trendData}>
                   <defs>
-                    <linearGradient id="miniRecovery" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#16E668" stopOpacity={0.35} />
-                      <stop offset="95%" stopColor="#16E668" stopOpacity={0} />
+                    <linearGradient id="miniRecoveryLab" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor="#00E676" stopOpacity={0.28} />
+                      <stop offset="95%" stopColor="#00E676" stopOpacity={0} />
                     </linearGradient>
                   </defs>
                   <XAxis
                     dataKey="day"
-                    stroke="#64748B"
+                    stroke="#8B949E"
                     fontSize={10}
                     tickLine={false}
                     axisLine={false}
@@ -513,8 +523,8 @@ export function TodayOverviewView({
                   <YAxis hide domain={[0, 100]} />
                   <Tooltip
                     contentStyle={{
-                      backgroundColor: "#0E1319",
-                      border: "1px solid rgba(255,255,255,0.12)",
+                      backgroundColor: "#121417",
+                      border: "1px solid #22262C",
                       borderRadius: "10px",
                       fontSize: "12px",
                     }}
@@ -523,9 +533,9 @@ export function TodayOverviewView({
                     type="monotone"
                     dataKey="recovery"
                     name="Recovery %"
-                    stroke="#16E668"
+                    stroke="#00E676"
                     strokeWidth={2}
-                    fill="url(#miniRecovery)"
+                    fill="url(#miniRecoveryLab)"
                   />
                 </AreaChart>
               </ResponsiveContainer>
@@ -536,24 +546,23 @@ export function TodayOverviewView({
         <div className="lg:col-span-7">
           <AiCoachPanel />
 
-          {/* Quick Calibration Notice */}
-          <div className="mt-4 flex items-center justify-between rounded-2xl border border-white/8 bg-[#0E1319] px-4 py-3">
+          <div className="whoop-card mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl px-4 py-3">
             <div className="flex items-center gap-2.5 text-xs text-[#C4CED9]">
-              <AlertTriangle className="h-4 w-4 text-[#FFD60A]" />
+              <AlertTriangle className="h-4 w-4 shrink-0 text-[#FFD60A]" />
               <span>
-                Codeforces Calibration Guard: Cleared{" "}
-                <strong className="text-white">
+                Calibration Guard:{" "}
+                <strong className="font-mono text-white tabular-nums">
                   {signals.virtual_contests_cleared}/3
                 </strong>{" "}
-                virtuals (~1350+). Keep live rated rounds locked until 40-problem drill & 3 virtuals pass!
+                virtuals (~1350+). Keep live rated CF locked until 40-problem drill & 3 virtuals pass.
               </span>
             </div>
             <button
               type="button"
-              onClick={() => onNavigate("journal")}
-              className="shrink-0 rounded-lg border border-white/15 bg-white/5 px-3 py-1.5 text-[11px] font-bold text-white transition hover:bg-white/10"
+              onClick={onOpenLogDay}
+              className="shrink-0 rounded-lg border border-[#22262C] bg-[#08090A] px-3 py-1.5 text-[11px] font-bold text-white transition hover:border-[#343A43]"
             >
-              Edit Journal
+              Open Log Day
             </button>
           </div>
         </div>

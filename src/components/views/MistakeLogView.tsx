@@ -155,7 +155,7 @@ export function MistakeLogView({
               onChange={(e) =>
                 setFilterStatus(e.target.value as "ALL" | MistakeStatus)
               }
-              className="rounded-lg border border-white/10 bg-[#0A0E13] px-2.5 py-1.5 text-xs font-semibold text-[#C4CED9] outline-none"
+              className="rounded-lg border border-[#22262C] bg-[#08090A] px-2.5 py-1.5 text-xs font-semibold text-[#C4CED9] outline-none"
             >
               <option value="ALL">All Statuses</option>
               <option value="pending">Pending Upsolve</option>
@@ -265,7 +265,7 @@ export function MistakeLogView({
                   className={`rounded-xl border p-4 transition ${
                     isOverdue
                       ? "border-[#FF3B30]/40 bg-[#FF3B30]/5"
-                      : "border-white/8 bg-[#0A0E13]"
+                      : "border-[#22262C] bg-[#08090A]"
                   }`}
                 >
                   <div className="flex flex-wrap items-start justify-between gap-3">

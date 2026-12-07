@@ -16,6 +16,8 @@ const ALLOWED_SIGNAL_FIELDS = new Set([
   "backtester_status",
   "timeseries_status",
   "options_pricer_status",
+  "buffer_days_used",
+  "buffer_days_total",
 ]);
 
 export async function PATCH(request: Request) {
@@ -43,6 +45,28 @@ export async function PATCH(request: Request) {
           status,
           id
         );
+      }
+    } else if (body.type === "cp_drill") {
+      const id = String(body.id ?? "");
+      const completedCount =
+        typeof body.completed_count === "number"
+          ? Math.max(0, body.completed_count)
+          : undefined;
+      const completed =
+        typeof body.completed === "boolean" ? (body.completed ? 1 : 0) : undefined;
+
+      if (completedCount !== undefined && completed !== undefined) {
+        db.prepare(
+          `UPDATE cp_drills SET completed_count = ?, completed = ? WHERE id = ?`
+        ).run(completedCount, completed, id);
+      } else if (completedCount !== undefined) {
+        db.prepare(
+          `UPDATE cp_drills SET completed_count = ?, completed = CASE WHEN ? >= target_count THEN 1 ELSE 0 END WHERE id = ?`
+        ).run(completedCount, completedCount, id);
+      } else if (completed !== undefined) {
+        db.prepare(
+          `UPDATE cp_drills SET completed = ?, completed_count = CASE WHEN ? = 1 THEN target_count ELSE completed_count END WHERE id = ?`
+        ).run(completed, completed, id);
       }
     } else if (body.type === "signals" && body.signals && typeof body.signals === "object") {
       const updates: string[] = [];

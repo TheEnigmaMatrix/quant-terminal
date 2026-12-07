@@ -307,7 +307,7 @@ export function InternshipsCrmView({
                           status: e.target.value as ApplicationStatus,
                         })
                       }
-                      className="rounded-lg border border-white/10 bg-[#0A0E13] px-2 py-1 text-[11px] font-bold text-white outline-none"
+                      className="rounded-lg border border-[#22262C] bg-[#08090A] px-2 py-1 text-[11px] font-bold text-white outline-none"
                     >
                       <option value="target">Target</option>
                       <option value="applied">Applied</option>
@@ -382,7 +382,7 @@ export function InternshipsCrmView({
           {OUTREACH_TEMPLATES.map((tpl) => (
             <div
               key={tpl.id}
-              className="flex flex-col justify-between rounded-xl border border-white/8 bg-[#0A0E13] p-4"
+              className="flex flex-col justify-between rounded-xl border border-[#22262C] bg-[#08090A] p-4"
             >
               <div>
                 <div className="flex items-center justify-between gap-2">
